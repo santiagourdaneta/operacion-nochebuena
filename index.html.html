@@ -1,0 +1,1425 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Operación Nochebuena: Llaves y Colmillos</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700&family=Press+Start+2P&display=swap" rel="stylesheet">
+    <style>
+        * {
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: none;
+        }
+        body, html {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background-color: #0b0d17;
+            font-family: 'Fredoka', sans-serif;
+            color: #fff;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            image-rendering: pixelated;
+        }
+        .pixel-font {
+            font-family: 'Press Start 2P', monospace;
+        }
+        /* Estilos para controles táctiles */
+        #joystick-zone {
+            position: fixed;
+            bottom: 24px;
+            left: 24px;
+            width: 130px;
+            height: 130px;
+            border-radius: 50%;
+            background: rgba(255, 255, 255, 0.08);
+            border: 2px solid rgba(255, 255, 255, 0.25);
+            backdrop-filter: blur(4px);
+            z-index: 30;
+            display: none;
+            align-items: center;
+            justify-content: center;
+        }
+        #joystick-knob {
+            width: 54px;
+            height: 54px;
+            border-radius: 50%;
+            background: radial-gradient(circle at 30% 30%, #ffd166, #d97706);
+            box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5), inset 0 2px 4px rgba(255, 255, 255, 0.6);
+            position: absolute;
+            pointer-events: none;
+            transition: transform 0.05s linear;
+        }
+        #action-btn {
+            position: fixed;
+            bottom: 34px;
+            right: 28px;
+            width: 96px;
+            height: 96px;
+            border-radius: 50%;
+            background: linear-gradient(145deg, #ef4444, #b91c1c);
+            border: 4px solid #fecaca;
+            box-shadow: 0 6px 20px rgba(239, 68, 68, 0.5), inset 0 3px 6px rgba(255, 255, 255, 0.4);
+            z-index: 30;
+            display: none;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            font-weight: 700;
+            font-size: 13px;
+            letter-spacing: 0.5px;
+            text-transform: uppercase;
+            color: #fff;
+            text-shadow: 0 2px 2px rgba(0,0,0,0.4);
+            cursor: pointer;
+            transition: transform 0.08s ease, box-shadow 0.08s ease, background 0.2s;
+        }
+        #action-btn:active, #action-btn.pressed {
+            transform: scale(0.9);
+            box-shadow: 0 2px 8px rgba(239, 68, 68, 0.6);
+        }
+        #action-btn.search-ready {
+            background: linear-gradient(145deg, #f59e0b, #b45309);
+            border-color: #fef08a;
+            box-shadow: 0 0 24px rgba(250, 204, 21, 0.8), inset 0 3px 6px rgba(255, 255, 255, 0.5);
+            animation: pulseGlow 1s infinite alternate;
+        }
+        @keyframes pulseGlow {
+            from { transform: scale(1); }
+            to { transform: scale(1.06); }
+        }
+        .hud-pill {
+            background: rgba(15, 23, 42, 0.82);
+            border: 2px solid rgba(255, 255, 255, 0.18);
+            backdrop-filter: blur(6px);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+        }
+        .btn-primary {
+            background: linear-gradient(180deg, #dc2626 0%, #991b1b 100%);
+            border: 3px solid #fde68a;
+            box-shadow: 0 6px 0 #7f1d1d, 0 12px 24px rgba(0,0,0,0.5);
+            transition: transform 0.1s, box-shadow 0.1s;
+        }
+        .btn-primary:active {
+            transform: translateY(4px);
+            box-shadow: 0 2px 0 #7f1d1d, 0 6px 12px rgba(0,0,0,0.5);
+        }
+    </style>
+</head>
+<body class="relative overflow-hidden select-none">
+
+    <!-- Lienzo Principal del Juego -->
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- HUD Superior -->
+    <div id="hud" class="fixed top-0 left-0 w-full p-2 sm:p-4 flex items-start justify-between pointer-events-none z-20 hidden">
+        <!-- Izquierda: Vida / Objetivo -->
+        <div class="flex flex-col gap-2">
+            <div class="hud-pill rounded-2xl px-3 py-1.5 sm:px-4 sm:py-2 flex items-center gap-2">
+                <span id="phase-badge" class="text-[10px] sm:text-xs font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/40 uppercase">Fase 1</span>
+                <span id="objective-text" class="text-sm sm:text-base font-bold text-amber-300 flex items-center gap-1.5">
+                    🔑 0/3
+                </span>
+            </div>
+            <!-- Barra de Vida (Visible en Fase 2) -->
+            <div id="health-container" class="hud-pill rounded-2xl px-3 py-1.5 hidden items-center gap-1 text-base sm:text-lg">
+                <span id="hearts-display">❤️❤️❤️❤️❤️</span>
+            </div>
+            <!-- Indicador de Power-up -->
+            <div id="buff-badge" class="hud-pill rounded-xl px-2.5 py-1 hidden text-xs font-bold text-cyan-300 border-cyan-400/50 animate-pulse">
+                ⚡ Fuego Rápido
+            </div>
+        </div>
+
+        <!-- Centro: Temporizador Global de 10 Minutos -->
+        <div class="hud-pill rounded-2xl px-4 py-1.5 sm:px-6 sm:py-2 flex flex-col items-center border-red-400/40">
+            <span class="text-[9px] sm:text-[10px] uppercase tracking-widest text-red-200 font-semibold">Llegada de Santa</span>
+            <span id="timer-display" class="pixel-font text-base sm:text-xl text-white drop-shadow">10:00</span>
+        </div>
+
+        <!-- Derecha: Botón de Sonido -->
+        <div class="pointer-events-auto flex items-center gap-2">
+            <button id="mute-btn" class="hud-pill rounded-full w-10 h-10 sm:w-11 sm:h-11 flex items-center justify-center text-lg hover:bg-slate-800 transition cursor-pointer" title="Silenciar/Activar sonido">
+                🔊
+            </button>
+        </div>
+    </div>
+
+    <!-- Mensaje flotante / Notificaciones -->
+    <div id="toast" class="fixed top-20 left-1/2 -translate-x-1/2 z-30 pointer-events-none opacity-0 transition-opacity duration-300">
+        <div id="toast-content" class="hud-pill rounded-2xl px-5 py-2.5 text-sm sm:text-base font-bold text-center text-amber-200 border-amber-300/60 shadow-xl">
+            ¡Encontraste una llave!
+        </div>
+    </div>
+
+    <!-- Controles Táctiles -->
+    <div id="joystick-zone">
+        <div id="joystick-knob"></div>
+    </div>
+    <button id="action-btn">
+        <span id="action-icon" class="text-2xl leading-none mb-0.5">🔍</span>
+        <span id="action-label">Buscar</span>
+    </button>
+
+    <!-- Pantalla de Inicio -->
+    <div id="start-screen" class="fixed inset-0 z-40 flex flex-col items-center justify-center bg-gradient-to-b from-slate-950/90 via-indigo-950/85 to-slate-950/95 p-4 text-center backdrop-blur-sm">
+        <div class="max-w-lg w-full bg-slate-900/80 border-2 border-amber-400/50 rounded-3xl p-6 sm:p-8 shadow-2xl relative overflow-hidden">
+            <div class="text-4xl sm:text-5xl mb-2">🎄🔑🧛</div>
+            <h1 class="pixel-font text-lg sm:text-2xl text-amber-300 leading-relaxed drop-shadow-lg mb-2">
+                OPERACIÓN NOCHEBUENA
+            </h1>
+            <h2 class="text-base sm:text-xl font-bold text-red-400 mb-5 tracking-wide">
+                Llaves y Colmillos
+            </h2>
+            
+            <div class="bg-slate-800/70 rounded-2xl p-4 mb-6 text-left text-xs sm:text-sm text-slate-200 space-y-2 border border-slate-700">
+                <p>⏰ <b>Tiempo límite:</b> Tienes <b>10:00 minutos</b> en total antes de que Santa llegue.</p>
+                <p>🏠 <b>Fase 1 (La Casa):</b> Encuentra las <b>3 llaves doradas</b> escondidas al azar en los muebles y abre la puerta principal.</p>
+                <p>❄️ <b>Fase 2 (La Calle):</b> ¡Sal y derrota a <b>100 zombis y vampiros</b> para despejar el camino de Santa Claus!</p>
+                <p class="text-amber-300/90 pt-1 border-t border-slate-700/80">
+                    🎮 <b>PC:</b> WASD / Flechas + Espacio &nbsp;|&nbsp; <b>Celular:</b> Joystick + Botón
+                </p>
+            </div>
+
+            <button id="start-btn" class="btn-primary w-full py-4 rounded-2xl text-lg sm:text-xl font-bold text-white tracking-wider uppercase cursor-pointer">
+                🎅 ¡JUGAR AHORA!
+            </button>
+        </div>
+    </div>
+
+    <!-- Pantalla de Victoria -->
+    <div id="victory-screen" class="fixed inset-0 z-40 hidden flex-col items-center justify-center bg-slate-950/75 p-4 text-center backdrop-blur-sm">
+        <div class="max-w-md w-full bg-gradient-to-b from-emerald-900/95 to-slate-900/95 border-4 border-amber-300 rounded-3xl p-6 sm:p-8 shadow-2xl">
+            <div class="text-5xl mb-3 animate-bounce">🎅🛷✨</div>
+            <h2 class="pixel-font text-lg sm:text-xl text-amber-300 mb-3 leading-relaxed">
+                ¡VICTORIA!
+            </h2>
+            <p class="text-base sm:text-lg text-white font-semibold mb-4">
+                ¡Santa Claus llegó a salvo a la ciudad y salvaste la Navidad!
+            </p>
+            <div class="bg-black/30 rounded-2xl p-4 mb-6 space-y-1 text-sm sm:text-base">
+                <p>⏱️ Tiempo sobrante: <span id="victory-time" class="font-bold text-amber-300">00:00</span></p>
+                <p>⚔️ Enemigos derrotados: <span id="victory-kills" class="font-bold text-emerald-300">100</span></p>
+            </div>
+            <button id="victory-restart-btn" class="btn-primary w-full py-3.5 rounded-2xl text-base sm:text-lg font-bold text-white uppercase cursor-pointer">
+                Jugar de nuevo
+            </button>
+        </div>
+    </div>
+
+    <!-- Pantalla de Game Over -->
+    <div id="gameover-screen" class="fixed inset-0 z-40 hidden flex-col items-center justify-center bg-slate-950/85 p-4 text-center backdrop-blur-sm">
+        <div class="max-w-md w-full bg-gradient-to-b from-red-950/95 to-slate-900/95 border-4 border-red-500 rounded-3xl p-6 sm:p-8 shadow-2xl">
+            <div class="text-5xl mb-3">💀🎄</div>
+            <h2 class="pixel-font text-lg sm:text-xl text-red-400 mb-3 leading-relaxed">
+                GAME OVER
+            </h2>
+            <p id="gameover-reason" class="text-base sm:text-lg text-slate-200 font-semibold mb-6">
+                El tiempo se agotó y Santa Claus no pudo llegar a la ciudad.
+            </p>
+            <button id="gameover-restart-btn" class="btn-primary w-full py-3.5 rounded-2xl text-base sm:text-lg font-bold text-white uppercase cursor-pointer">
+                Reintentar
+            </button>
+        </div>
+    </div>
+
+    <script>
+        /* =========================================================
+         * 1. CONFIGURACIÓN GENERAL Y AUDIO SINTÉTICO (Web Audio API)
+         * ========================================================= */
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+
+        // Elementos UI
+        const hudEl = document.getElementById('hud');
+        const phaseBadgeEl = document.getElementById('phase-badge');
+        const objectiveTextEl = document.getElementById('objective-text');
+        const timerDisplayEl = document.getElementById('timer-display');
+        const healthContainerEl = document.getElementById('health-container');
+        const heartsDisplayEl = document.getElementById('hearts-display');
+        const buffBadgeEl = document.getElementById('buff-badge');
+        const toastEl = document.getElementById('toast');
+        const toastContentEl = document.getElementById('toast-content');
+        const muteBtn = document.getElementById('mute-btn');
+        const joystickZone = document.getElementById('joystick-zone');
+        const joystickKnob = document.getElementById('joystick-knob');
+        const actionBtn = document.getElementById('action-btn');
+        const actionIcon = document.getElementById('action-icon');
+        const actionLabel = document.getElementById('action-label');
+
+        const startScreen = document.getElementById('start-screen');
+        const victoryScreen = document.getElementById('victory-screen');
+        const gameoverScreen = document.getElementById('gameover-screen');
+
+        let audioCtx = null;
+        let isMuted = false;
+
+        function initAudio() {
+            if (!audioCtx) {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                if (AudioContext) audioCtx = new AudioContext();
+            }
+            if (audioCtx && audioCtx.state === 'suspended') {
+                audioCtx.resume();
+            }
+        }
+
+        function playTone(freq, type, duration, vol = 0.1, slideFreq = null) {
+            if (isMuted || !audioCtx) return;
+            try {
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+                if (slideFreq) {
+                    osc.frequency.exponentialRampToValueAtTime(slideFreq, audioCtx.currentTime + duration);
+                }
+                gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start();
+                osc.stop(audioCtx.currentTime + duration);
+            } catch (e) {}
+        }
+
+        const SFX = {
+            search: () => playTone(260, 'triangle', 0.1, 0.08, 340),
+            empty: () => playTone(180, 'sawtooth', 0.15, 0.06, 120),
+            keyFound: () => {
+                playTone(587, 'sine', 0.12, 0.12);
+                setTimeout(() => playTone(880, 'sine', 0.25, 0.14), 100);
+                setTimeout(() => playTone(1174, 'triangle', 0.35, 0.12), 200);
+            },
+            doorOpen: () => {
+                playTone(150, 'square', 0.25, 0.1, 90);
+                setTimeout(() => playTone(440, 'triangle', 0.3, 0.12, 660), 180);
+            },
+            shoot: () => playTone(620, 'square', 0.07, 0.045, 220),
+            enemyHit: () => playTone(190, 'sawtooth', 0.08, 0.06, 90),
+            enemyKill: () => playTone(280, 'square', 0.12, 0.07, 80),
+            playerHurt: () => playTone(140, 'sawtooth', 0.25, 0.14, 60),
+            pickup: () => {
+                playTone(523, 'sine', 0.1, 0.1);
+                setTimeout(() => playTone(784, 'sine', 0.2, 0.1), 90);
+            },
+            victory: () => {
+                const notes = [523, 659, 784, 1046, 784, 1046];
+                notes.forEach((n, i) => setTimeout(() => playTone(n, 'triangle', 0.25, 0.14), i * 140));
+            },
+            gameover: () => {
+                playTone(300, 'sawtooth', 0.3, 0.12, 200);
+                setTimeout(() => playTone(220, 'sawtooth', 0.4, 0.12, 110), 280);
+            }
+        };
+
+        muteBtn.addEventListener('click', () => {
+            isMuted = !isMuted;
+            muteBtn.textContent = isMuted ? '🔇' : '🔊';
+        });
+
+        /* =========================================================
+         * 2. ESTADO DEL JUEGO Y VARIABLES
+         * ========================================================= */
+        const GAME_TIME_TOTAL = 600; // 10 minutos
+        const KILL_TARGET = 100;     // Enemigos a derrotar en Fase 2
+        const TOTAL_KEYS = 3;
+
+        let gameState = 'menu'; // 'menu', 'house', 'street', 'victory_anim', 'victory', 'gameover'
+        let timeLeft = GAME_TIME_TOTAL;
+        let lastTimestamp = 0;
+        let animFrameId = null;
+
+        let camera = { x: 0, y: 0, shake: 0 };
+        let toastTimeout = null;
+
+        // Jugador
+        const player = {
+            x: 200,
+            y: 200,
+            r: 16,
+            speed: 230,
+            dirX: 0,
+            dirY: 1,
+            hp: 5,
+            maxHp: 5,
+            invuln: 0,
+            fireCooldown: 0,
+            rapidFireTimer: 0,
+            walkCycle: 0
+        };
+
+        // Entidades
+        let keysFound = 0;
+        let kills = 0;
+        let walls = [];
+        let furniture = [];
+        let mainDoor = { x: 0, y: 0, w: 72, h: 28 };
+        let enemies = [];
+        let projectiles = [];
+        let pickups = [];
+        let particles = [];
+        let snowflakes = [];
+        let spawnTimer = 0;
+        let nearInteractable = null;
+
+        // Animación de Santa
+        let santa = { x: -250, y: 0, active: false, timer: 0 };
+
+        // Tamaños de mapas
+        const HOUSE_W = 1040;
+        const HOUSE_H = 740;
+        const STREET_W = 1400;
+        const STREET_H = 920;
+
+        /* =========================================================
+         * 3. CONTROLES (TECLADO, RATÓN Y TÁCTILES)
+         * ========================================================= */
+        const keysInput = {};
+        let joyActive = false;
+        let joyVec = { x: 0, y: 0 };
+        let actionHeld = false;
+        let actionJustPressed = false;
+        let mouseWorld = { x: 0, y: 0, active: false };
+
+        window.addEventListener('keydown', (e) => {
+            const k = e.key.toLowerCase();
+            if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) {
+                e.preventDefault();
+            }
+            if (!keysInput[k] && (k === ' ' || k === 'e' || k === 'enter')) {
+                actionJustPressed = true;
+            }
+            keysInput[k] = true;
+            if (k === ' ' || k === 'e') actionHeld = true;
+        });
+
+        window.addEventListener('keyup', (e) => {
+            const k = e.key.toLowerCase();
+            keysInput[k] = false;
+            if (k === ' ' || k === 'e') actionHeld = false;
+        });
+
+        canvas.addEventListener('mousemove', (e) => {
+            mouseWorld.active = true;
+            mouseWorld.screenX = e.clientX;
+            mouseWorld.screenY = e.clientY;
+        });
+
+        canvas.addEventListener('mousedown', (e) => {
+            if (gameState === 'street') actionHeld = true;
+            if (gameState === 'house') actionJustPressed = true;
+        });
+        window.addEventListener('mouseup', () => {
+            actionHeld = false;
+        });
+
+        // Joystick táctil
+        let joyTouchId = null;
+        let joyCenter = { x: 0, y: 0 };
+        const JOY_MAX = 42;
+
+        function updateJoystick(clientX, clientY) {
+            let dx = clientX - joyCenter.x;
+            let dy = clientY - joyCenter.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist > JOY_MAX) {
+                dx = (dx / dist) * JOY_MAX;
+                dy = (dy / dist) * JOY_MAX;
+            }
+            joystickKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+            joyVec.x = dx / JOY_MAX;
+            joyVec.y = dy / JOY_MAX;
+        }
+
+        joystickZone.addEventListener('touchstart', (e) => {
+            e.preventDefault();
+            if (joyTouchId !== null) return;
+            const t = e.changedTouches[0];
+            joyTouchId = t.identifier;
+            const rect = joystickZone.getBoundingClientRect();
+            joyCenter = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+            joyActive = true;
+            updateJoystick(t.clientX, t.clientY);
+        }, { passive: false });
+
+        joystickZone.addEventListener('touchmove', (e) => {
+            e.preventDefault();
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                if (e.changedTouches[i].identifier === joyTouchId) {
+                    updateJoystick(e.changedTouches[i].clientX, e.changedTouches[i].clientY);
+                }
+            }
+        }, { passive: false });
+
+        const endJoy = (e) => {
+            for (let i = 0; i < e.changedTouches.length; i++) {
+                if (e.changedTouches[i].identifier === joyTouchId) {
+                    joyTouchId = null;
+                    joyActive = false;
+                    joyVec.x = 0;
+                    joyVec.y = 0;
+                    joystickKnob.style.transform = 'translate(0px, 0px)';
+                }
+            }
+        };
+        joystickZone.addEventListener('touchend', endJoy);
+        joystickZone.addEventListener('touchcancel', endJoy);
+
+        // Botón de acción táctil / clic
+        const triggerActionDown = (e) => {
+            e.preventDefault();
+            initAudio();
+            actionBtn.classList.add('pressed');
+            actionJustPressed = true;
+            actionHeld = true;
+        };
+        const triggerActionUp = (e) => {
+            e.preventDefault();
+            actionBtn.classList.remove('pressed');
+            actionHeld = false;
+        };
+        actionBtn.addEventListener('touchstart', triggerActionDown, { passive: false });
+        actionBtn.addEventListener('touchend', triggerActionUp, { passive: false });
+        actionBtn.addEventListener('touchcancel', triggerActionUp, { passive: false });
+        actionBtn.addEventListener('mousedown', triggerActionDown);
+        window.addEventListener('mouseup', () => {
+            actionBtn.classList.remove('pressed');
+        });
+
+        /* =========================================================
+         * 4. UTILIDADES Y REDIMENSIONAMIENTO
+         * ========================================================= */
+        function resizeCanvas() {
+            const dpr = Math.min(window.devicePixelRatio || 1, 2);
+            canvas.width = window.innerWidth * dpr;
+            canvas.height = window.innerHeight * dpr;
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        function showToast(msg, duration = 2200) {
+            toastContentEl.textContent = msg;
+            toastEl.style.opacity = '1';
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                toastEl.style.opacity = '0';
+            }, duration);
+        }
+
+        function formatTime(sec) {
+            const s = Math.max(0, Math.ceil(sec));
+            const m = Math.floor(s / 60);
+            const r = s % 60;
+            return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+        }
+
+        function circleRectCollide(cx, cy, cr, rx, ry, rw, rh) {
+            const testX = Math.max(rx, Math.min(cx, rx + rw));
+            const testY = Math.max(ry, Math.min(cy, ry + rh));
+            const dx = cx - testX;
+            const dy = cy - testY;
+            return (dx * dx + dy * dy) < (cr * cr);
+        }
+
+        function spawnParticles(x, y, color, count = 8, speed = 120) {
+            for (let i = 0; i < count; i++) {
+                const ang = Math.random() * Math.PI * 2;
+                const spd = speed * (0.4 + Math.random() * 0.8);
+                particles.push({
+                    x, y,
+                    vx: Math.cos(ang) * spd,
+                    vy: Math.sin(ang) * spd,
+                    life: 0.35 + Math.random() * 0.35,
+                    maxLife: 0.7,
+                    r: 2.5 + Math.random() * 3.5,
+                    color
+                });
+            }
+        }
+
+        function initSnow() {
+            snowflakes = [];
+            for (let i = 0; i < 90; i++) {
+                snowflakes.push({
+                    x: Math.random() * STREET_W,
+                    y: Math.random() * STREET_H,
+                    r: 1.5 + Math.random() * 2.5,
+                    vy: 45 + Math.random() * 65,
+                    vx: -15 + Math.random() * 30
+                });
+            }
+        }
+
+        /* =========================================================
+         * 5. CONSTRUCCIÓN DE LA CASA (FASE 1)
+         * ========================================================= */
+        function buildHouse() {
+            const T = 20; // Grosor de paredes
+            walls = [
+                // Perímetro exterior
+                { x: 0, y: 0, w: HOUSE_W, h: T },
+                { x: 0, y: HOUSE_H - T, w: 460, h: T },
+                { x: 540, y: HOUSE_H - T, w: HOUSE_W - 540, h: T }, // Hueco puerta principal (460..540)
+                { x: 0, y: 0, w: T, h: HOUSE_H },
+                { x: HOUSE_W - T, y: 0, w: T, h: HOUSE_H },
+
+                // División vertical izquierda (Cocina / Estudio)
+                { x: 340, y: 0, w: T, h: 190 },
+                { x: 340, y: 280, w: T, h: 200 },
+                { x: 340, y: 570, w: T, h: HOUSE_H - 570 },
+
+                // División vertical derecha (Dormitorio / Baño)
+                { x: 680, y: 0, w: T, h: 170 },
+                { x: 680, y: 260, w: T, h: 210 },
+                { x: 680, y: 560, w: T, h: HOUSE_H - 560 },
+
+                // División horizontal izquierda
+                { x: 0, y: 370, w: 140, h: T },
+                { x: 230, y: 370, w: 110, h: T },
+
+                // División horizontal derecha
+                { x: 680, y: 370, w: 110, h: T },
+                { x: 880, y: 370, w: HOUSE_W - 880, h: T }
+            ];
+
+            mainDoor = { x: 460, y: HOUSE_H - T - 4, w: 80, h: T + 10 };
+
+            // Muebles interactuables donde pueden esconderse las 3 llaves
+            furniture = [
+                // Cocina (Arriba Izq)
+                { id: 'nevera', name: 'Nevera', x: 45, y: 40, w: 72, h: 56, color: '#cbd5e1', icon: '🧊', searched: false, hasKey: false },
+                { id: 'mesa_cocina', name: 'Mesa de cocina', x: 165, y: 155, w: 96, h: 64, color: '#b45309', icon: '🍽️', searched: false, hasKey: false },
+                { id: 'alacena', name: 'Alacena', x: 245, y: 40, w: 74, h: 48, color: '#78350f', icon: '🗄️', searched: false, hasKey: false },
+
+                // Estudio (Abajo Izq)
+                { id: 'escritorio', name: 'Escritorio', x: 45, y: 425, w: 110, h: 56, color: '#92400e', icon: '📚', searched: false, hasKey: false },
+                { id: 'estanteria', name: 'Estantería', x: 45, y: 630, w: 130, h: 50, color: '#713f12', icon: '📖', searched: false, hasKey: false },
+
+                // Sala Central
+                { id: 'sofa', name: 'Sofá', x: 430, y: 240, w: 140, h: 54, color: '#991b1b', icon: '🛋️', searched: false, hasKey: false },
+                { id: 'arbol', name: 'Árbol de Navidad', x: 465, y: 65, w: 72, h: 72, color: '#166534', icon: '🎄', searched: false, hasKey: false },
+                { id: 'mesita', name: 'Mesita de centro', x: 455, y: 340, w: 90, h: 48, color: '#a16207', icon: '🕯️', searched: false, hasKey: false },
+
+                // Dormitorio (Arriba Der)
+                { id: 'cama', name: 'Cama', x: 830, y: 55, w: 130, h: 100, color: '#1d4ed8', icon: '🛏️', searched: false, hasKey: false },
+                { id: 'armario', name: 'Armario', x: 725, y: 45, w: 68, h: 110, color: '#5c4033', icon: '🚪', searched: false, hasKey: false },
+
+                // Baño (Abajo Der)
+                { id: 'banera', name: 'Bañera', x: 860, y: 575, w: 120, h: 70, color: '#e0f2fe', icon: '🛁', searched: false, hasKey: false },
+                { id: 'lavabo', name: 'Lavabo', x: 745, y: 635, w: 74, h: 48, color: '#bae6fd', icon: '🪞', searched: false, hasKey: false }
+            ];
+
+            // Esconder 3 llaves al azar
+            const indices = furniture.map((_, i) => i);
+            for (let i = indices.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [indices[i], indices[j]] = [indices[j], indices[i]];
+            }
+            for (let k = 0; k < TOTAL_KEYS; k++) {
+                furniture[indices[k]].hasKey = true;
+            }
+
+            // Posición inicial del jugador en la sala
+            player.x = 500;
+            player.y = 480;
+            player.hp = player.maxHp;
+            player.invuln = 0;
+            keysFound = 0;
+            enemies = [];
+            projectiles = [];
+            pickups = [];
+            particles = [];
+        }
+
+        /* =========================================================
+         * 6. INICIO Y CAMBIO DE FASES
+         * ========================================================= */
+        function startGame() {
+            initAudio();
+            timeLeft = GAME_TIME_TOTAL;
+            kills = 0;
+            keysFound = 0;
+            santa.active = false;
+            gameState = 'house';
+
+            buildHouse();
+            initSnow();
+
+            startScreen.classList.add('hidden');
+            victoryScreen.classList.add('hidden');
+            victoryScreen.classList.remove('flex');
+            gameoverScreen.classList.add('hidden');
+            gameoverScreen.classList.remove('flex');
+
+            hudEl.classList.remove('hidden');
+            healthContainerEl.classList.add('hidden');
+            healthContainerEl.classList.remove('flex');
+            buffBadgeEl.classList.add('hidden');
+
+            joystickZone.style.display = 'flex';
+            actionBtn.style.display = 'flex';
+            updateActionButtonUI();
+            updateHUD();
+
+            showToast('¡Busca las 3 llaves doradas en la casa!', 3000);
+            lastTimestamp = performance.now();
+            if (animFrameId) cancelAnimationFrame(animFrameId);
+            animFrameId = requestAnimationFrame(gameLoop);
+        }
+
+        function enterStreetPhase() {
+            SFX.doorOpen();
+            gameState = 'street';
+            player.x = STREET_W / 2;
+            player.y = STREET_H / 2;
+            player.hp = player.maxHp;
+            player.invuln = 1.0;
+            player.rapidFireTimer = 0;
+            kills = 0;
+            enemies = [];
+            projectiles = [];
+            pickups = [];
+            particles = [];
+            spawnTimer = 0.2;
+
+            healthContainerEl.classList.remove('hidden');
+            healthContainerEl.classList.add('flex');
+            updateActionButtonUI();
+            updateHUD();
+            showToast('¡Elimina a 100 zombis y vampiros para Santa!', 3200);
+        }
+
+        function triggerGameOver(reason) {
+            SFX.gameover();
+            gameState = 'gameover';
+            joystickZone.style.display = 'none';
+            actionBtn.style.display = 'none';
+            document.getElementById('gameover-reason').textContent = reason;
+            gameoverScreen.classList.remove('hidden');
+            gameoverScreen.classList.add('flex');
+        }
+
+        function triggerVictoryAnim() {
+            SFX.victory();
+            gameState = 'victory_anim';
+            enemies = [];
+            projectiles = [];
+            santa = {
+                x: -220,
+                y: player.y - 40,
+                active: true,
+                timer: 0
+            };
+            showToast('¡Camino despejado! ¡Ahí viene Santa Claus!', 3500);
+        }
+
+        function showVictoryScreen() {
+            gameState = 'victory';
+            joystickZone.style.display = 'none';
+            actionBtn.style.display = 'none';
+            document.getElementById('victory-time').textContent = formatTime(timeLeft);
+            document.getElementById('victory-kills').textContent = kills;
+            victoryScreen.classList.remove('hidden');
+            victoryScreen.classList.add('flex');
+        }
+
+        function updateHUD() {
+            timerDisplayEl.textContent = formatTime(timeLeft);
+            if (timeLeft <= 60) {
+                timerDisplayEl.classList.add('text-red-400');
+            } else {
+                timerDisplayEl.classList.remove('text-red-400');
+            }
+
+            if (gameState === 'house') {
+                phaseBadgeEl.textContent = 'Fase 1: Casa';
+                phaseBadgeEl.className = 'text-[10px] sm:text-xs font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/40 uppercase';
+                objectiveTextEl.textContent = keysFound >= TOTAL_KEYS ? '🚪 ¡Sal por la puerta!' : `🔑 ${keysFound}/${TOTAL_KEYS}`;
+            } else {
+                phaseBadgeEl.textContent = 'Fase 2: Calle';
+                phaseBadgeEl.className = 'text-[10px] sm:text-xs font-bold px-2 py-0.5 rounded-full bg-red-500/20 text-red-300 border border-red-400/40 uppercase';
+                objectiveTextEl.textContent = `⚔️ ${kills}/${KILL_TARGET}`;
+            }
+
+            heartsDisplayEl.textContent = '❤️'.repeat(Math.max(0, player.hp)) + '🖤'.repeat(Math.max(0, player.maxHp - player.hp));
+            if (player.rapidFireTimer > 0) {
+                buffBadgeEl.classList.remove('hidden');
+            } else {
+                buffBadgeEl.classList.add('hidden');
+            }
+        }
+
+        function updateActionButtonUI() {
+            if (gameState === 'house') {
+                actionIcon.textContent = nearInteractable === 'door' ? '🚪' : '🔍';
+                actionLabel.textContent = nearInteractable === 'door' ? 'Salir' : 'Buscar';
+                if (nearInteractable) {
+                    actionBtn.classList.add('search-ready');
+                } else {
+                    actionBtn.classList.remove('search-ready');
+                }
+            } else {
+                actionBtn.classList.remove('search-ready');
+                actionIcon.textContent = '💥';
+                actionLabel.textContent = 'Atacar';
+            }
+        }
+
+        document.getElementById('start-btn').addEventListener('click', startGame);
+        document.getElementById('victory-restart-btn').addEventListener('click', startGame);
+        document.getElementById('gameover-restart-btn').addEventListener('click', startGame);
+
+        /* =========================================================
+         * 7. LÓGICA DE ACTUALIZACIÓN (UPDATE)
+         * ========================================================= */
+        function getInputVector() {
+            let ix = 0, iy = 0;
+            if (keysInput['w'] || keysInput['arrowup']) iy -= 1;
+            if (keysInput['s'] || keysInput['arrowdown']) iy += 1;
+            if (keysInput['a'] || keysInput['arrowleft']) ix -= 1;
+            if (keysInput['d'] || keysInput['arrowright']) ix += 1;
+
+            if (joyActive) {
+                ix += joyVec.x;
+                iy += joyVec.y;
+            }
+
+            const len = Math.hypot(ix, iy);
+            if (len > 1) {
+                ix /= len;
+                iy /= len;
+            }
+            return { x: ix, y: iy };
+        }
+
+        function update(dt) {
+            if (gameState === 'menu' || gameState === 'victory' || gameState === 'gameover') return;
+
+            // Temporizador global (no se reinicia al salir)
+            if (gameState === 'house' || gameState === 'street') {
+                timeLeft -= dt;
+                if (timeLeft <= 0) {
+                    timeLeft = 0;
+                    updateHUD();
+                    triggerGameOver('El tiempo se agotó y Santa Claus no pudo llegar a la ciudad.');
+                    return;
+                }
+            }
+
+            // Movimiento jugador
+            const inp = getInputVector();
+            const mapW = gameState === 'house' ? HOUSE_W : STREET_W;
+            const mapH = gameState === 'house' ? HOUSE_H : STREET_H;
+
+            if (Math.hypot(inp.x, inp.y) > 0.05) {
+                player.dirX = inp.x;
+                player.dirY = inp.y;
+                player.walkCycle += dt * 12;
+            }
+
+            const moveX = inp.x * player.speed * dt;
+            const moveY = inp.y * player.speed * dt;
+
+            // Eje X con colisión
+            let nextX = Math.max(player.r + 4, Math.min(mapW - player.r - 4, player.x + moveX));
+            let hitX = false;
+            if (gameState === 'house') {
+                for (const w of walls) {
+                    if (circleRectCollide(nextX, player.y, player.r, w.x, w.y, w.w, w.h)) { hitX = true; break; }
+                }
+                for (const f of furniture) {
+                    if (circleRectCollide(nextX, player.y, player.r, f.x, f.y, f.w, f.h)) { hitX = true; break; }
+                }
+            }
+            if (!hitX) player.x = nextX;
+
+            // Eje Y con colisión
+            let nextY = Math.max(player.r + 4, Math.min(mapH - player.r - 4, player.y + moveY));
+            let hitY = false;
+            if (gameState === 'house') {
+                for (const w of walls) {
+                    if (circleRectCollide(player.x, nextY, player.r, w.x, w.y, w.w, w.h)) { hitY = true; break; }
+                }
+                for (const f of furniture) {
+                    if (circleRectCollide(player.x, nextY, player.r, f.x, f.y, f.w, f.h)) { hitY = true; break; }
+                }
+            }
+            if (!hitY) player.y = nextY;
+
+            if (player.invuln > 0) player.invuln -= dt;
+            if (player.rapidFireTimer > 0) player.rapidFireTimer -= dt;
+            if (camera.shake > 0) camera.shake = Math.max(0, camera.shake - dt * 18);
+
+            if (gameState === 'house') {
+                updateHouse();
+            } else if (gameState === 'street') {
+                updateStreet(dt);
+            } else if (gameState === 'victory_anim') {
+                updateVictoryAnim(dt);
+            }
+
+            // Partículas
+            for (let i = particles.length - 1; i >= 0; i--) {
+                const p = particles[i];
+                p.x += p.vx * dt;
+                p.y += p.vy * dt;
+                p.life -= dt;
+                if (p.life <= 0) particles.splice(i, 1);
+            }
+
+            // Nieve en calle
+            if (gameState === 'street' || gameState === 'victory_anim') {
+                for (const s of snowflakes) {
+                    s.x += s.vx * dt;
+                    s.y += s.vy * dt;
+                    if (s.y > STREET_H) { s.y = -10; s.x = Math.random() * STREET_W; }
+                    if (s.x < 0) s.x = STREET_W;
+                    if (s.x > STREET_W) s.x = 0;
+                }
+            }
+
+            // Cámara centrada en el jugador
+            const vw = window.innerWidth;
+            const vh = window.innerHeight;
+            camera.x = player.x - vw / 2;
+            camera.y = player.y - vh / 2;
+            // Limitar cámara si el mapa es más grande que la pantalla
+            if (mapW > vw) camera.x = Math.max(0, Math.min(mapW - vw, camera.x));
+            else camera.x = (mapW - vw) / 2;
+            if (mapH > vh) camera.y = Math.max(0, Math.min(mapH - vh, camera.y));
+            else camera.y = (mapH - vh) / 2;
+
+            actionJustPressed = false;
+            updateHUD();
+        }
+
+        function updateHouse() {
+            nearInteractable = null;
+            // Revisar cercanía a la puerta principal
+            const dCenterX = mainDoor.x + mainDoor.w / 2;
+            const dCenterY = mainDoor.y + mainDoor.h / 2;
+            if (Math.hypot(player.x - dCenterX, player.y - dCenterY) < 68) {
+                nearInteractable = 'door';
+            } else {
+                // Revisar muebles cercanos
+                let bestDist = 66;
+                for (const f of furniture) {
+                    const fx = f.x + f.w / 2;
+                    const fy = f.y + f.h / 2;
+                    const dist = Math.hypot(player.x - fx, player.y - fy) - Math.max(f.w, f.h) * 0.32;
+                    if (dist < bestDist) {
+                        bestDist = dist;
+                        nearInteractable = f;
+                    }
+                }
+            }
+
+            updateActionButtonUI();
+
+            if (actionJustPressed && nearInteractable) {
+                if (nearInteractable === 'door') {
+                    if (keysFound >= TOTAL_KEYS) {
+                        enterStreetPhase();
+                    } else {
+                        SFX.empty();
+                        showToast(`La puerta está cerrada. Faltan ${TOTAL_KEYS - keysFound} llave(s).`, 2000);
+                    }
+                } else {
+                    const f = nearInteractable;
+                    if (f.searched) {
+                        SFX.search();
+                        showToast(`Ya revisaste: ${f.name}`, 1400);
+                    } else {
+                        f.searched = true;
+                        if (f.hasKey) {
+                            keysFound++;
+                            SFX.keyFound();
+                            spawnParticles(f.x + f.w / 2, f.y + f.h / 2, '#facc15', 22, 160);
+                            if (keysFound >= TOTAL_KEYS) {
+                                showToast('¡Tienes las 3 llaves! Corre a la puerta principal 🚪', 3000);
+                            } else {
+                                showToast(`¡Encontraste una llave en ${f.name}! (${keysFound}/${TOTAL_KEYS})`, 2200);
+                            }
+                        } else {
+                            SFX.empty();
+                            spawnParticles(f.x + f.w / 2, f.y + f.h / 2, '#94a3b8', 8, 70);
+                            showToast(`Nada en ${f.name}... ¡sigue buscando!`, 1500);
+                        }
+                    }
+                }
+            }
+        }
+
+        function spawnEnemy() {
+            const side = Math.floor(Math.random() * 4);
+            let x = 0, y = 0;
+            const margin = 20;
+            if (side === 0) { x = Math.random() * STREET_W; y = margin; }
+            else if (side === 1) { x = Math.random() * STREET_W; y = STREET_H - margin; }
+            else if (side === 2) { x = margin; y = Math.random() * STREET_H; }
+            else { x = STREET_W - margin; y = Math.random() * STREET_H; }
+
+            // 38% Vampiros (rápidos), 62% Zombies
+            const isVampire = Math.random() < 0.38;
+            enemies.push({
+                x, y,
+                r: isVampire ? 14 : 16,
+                type: isVampire ? 'vampire' : 'zombie',
+                speed: isVampire ? 128 + Math.random() * 25 : 78 + Math.random() * 22,
+                hp: isVampire ? 1 : 2,
+                maxHp: isVampire ? 1 : 2,
+                hitFlash: 0
+            });
+        }
+
+        function shootProjectile() {
+            let tx = player.dirX;
+            let ty = player.dirY;
+
+            // Auto-apuntar al enemigo más cercano (excelente para celular)
+            let closest = null;
+            let bestDist = 420;
+            for (const e of enemies) {
+                const d = Math.hypot(e.x - player.x, e.y - player.y);
+                if (d < bestDist) {
+                    bestDist = d;
+                    closest = e;
+                }
+            }
+            if (closest) {
+                const d = Math.hypot(closest.x - player.x, closest.y - player.y) || 1;
+                tx = (closest.x - player.x) / d;
+                ty = (closest.y - player.y) / d;
+            } else if (mouseWorld.active && !joyActive) {
+                const mx = mouseWorld.screenX + camera.x;
+                const my = mouseWorld.screenY + camera.y;
+                const d = Math.hypot(mx - player.x, my - player.y) || 1;
+                tx = (mx - player.x) / d;
+                ty = (my - player.y) / d;
+            }
+
+            SFX.shoot();
+            projectiles.push({
+                x: player.x + tx * 16,
+                y: player.y + ty * 16,
+                vx: tx * 540,
+                vy: ty * 540,
+                r: 6,
+                life: 1.2
+            });
+        }
+
+        function updateStreet(dt) {
+            // Oleadas de enemigos
+            spawnTimer -= dt;
+            if (spawnTimer <= 0 && enemies.length < 48 && kills + enemies.length < KILL_TARGET + 8) {
+                spawnEnemy();
+                spawnTimer = Math.max(0.22, 0.55 - (kills / KILL_TARGET) * 0.28);
+            }
+
+            // Disparo continuo si hay enemigos cerca o si se presiona el botón
+            player.fireCooldown -= dt;
+            const autoFire = enemies.length > 0 && enemies.some(e => Math.hypot(e.x - player.x, e.y - player.y) < 380);
+            if ((actionHeld || autoFire) && player.fireCooldown <= 0) {
+                shootProjectile();
+                player.fireCooldown = player.rapidFireTimer > 0 ? 0.1 : 0.22;
+            }
+
+            // Proyectiles
+            for (let i = projectiles.length - 1; i >= 0; i--) {
+                const p = projectiles[i];
+                p.x += p.vx * dt;
+                p.y += p.vy * dt;
+                p.life -= dt;
+                if (p.life <= 0 || p.x < 0 || p.x > STREET_W || p.y < 0 || p.y > STREET_H) {
+                    projectiles.splice(i, 1);
+                    continue;
+                }
+                let hit = false;
+                for (let j = enemies.length - 1; j >= 0; j--) {
+                    const e = enemies[j];
+                    if (Math.hypot(p.x - e.x, p.y - e.y) < p.r + e.r) {
+                        e.hp--;
+                        e.hitFlash = 0.12;
+                        hit = true;
+                        spawnParticles(e.x, e.y, e.type === 'vampire' ? '#c084fc' : '#4ade80', 5, 110);
+                        if (e.hp <= 0) {
+                            SFX.enemyKill();
+                            kills++;
+                            spawnParticles(e.x, e.y, e.type === 'vampire' ? '#a855f7' : '#22c55e', 12, 160);
+                            // Probabilidad de soltar regalo/botiquín
+                            if (Math.random() < 0.08) {
+                                pickups.push({
+                                    x: e.x, y: e.y,
+                                    type: Math.random() < 0.5 ? 'heal' : 'rapid',
+                                    life: 14
+                                });
+                            }
+                            enemies.splice(j, 1);
+                            if (kills >= KILL_TARGET) {
+                                triggerVictoryAnim();
+                                return;
+                            }
+                        } else {
+                            SFX.enemyHit();
+                        }
+                        break;
+                    }
+                }
+                if (hit) projectiles.splice(i, 1);
+            }
+
+            // Enemigos
+            for (const e of enemies) {
+                const dx = player.x - e.x;
+                const dy = player.y - e.y;
+                const dist = Math.hypot(dx, dy) || 1;
+                e.x += (dx / dist) * e.speed * dt;
+                e.y += (dy / dist) * e.speed * dt;
+                if (e.hitFlash > 0) e.hitFlash -= dt;
+
+                // Colisión con el jugador
+                if (dist < player.r + e.r - 2 && player.invuln <= 0) {
+                    player.hp--;
+                    player.invuln = 1.1;
+                    camera.shake = 7;
+                    SFX.playerHurt();
+                    spawnParticles(player.x, player.y, '#ef4444', 14, 150);
+                    if (player.hp <= 0) {
+                        updateHUD();
+                        triggerGameOver('Los vampiros y zombis te derrotaron antes de que Santa pudiera llegar.');
+                        return;
+                    }
+                }
+            }
+
+            // Recoger regalos / botiquines
+            for (let i = pickups.length - 1; i >= 0; i--) {
+                const pk = pickups[i];
+                pk.life -= dt;
+                if (pk.life <= 0) { pickups.splice(i, 1); continue; }
+                if (Math.hypot(player.x - pk.x, player.y - pk.y) < player.r + 18) {
+                    SFX.pickup();
+                    if (pk.type === 'heal') {
+                        player.hp = Math.min(player.maxHp, player.hp + 1);
+                        showToast('🎁 +1 Corazón de vida', 1500);
+                    } else {
+                        player.rapidFireTimer = 6;
+                        showToast('⚡ ¡Fuego rápido activado!', 1800);
+                    }
+                    spawnParticles(pk.x, pk.y, '#fde047', 12, 120);
+                    pickups.splice(i, 1);
+                }
+            }
+        }
+
+        function updateVictoryAnim(dt) {
+            santa.timer += dt;
+            santa.x += 260 * dt;
+            if (Math.random() < 0.6) {
+                spawnParticles(santa.x - 20, santa.y + 18, '#fde047', 2, 60);
+            }
+            if (santa.timer > 4.2) {
+                showVictoryScreen();
+            }
+        }
+
+        /* =========================================================
+         * 8. RENDERIZADO (DRAW)
+         * ========================================================= */
+        function draw() {
+            const vw = window.innerWidth;
+            const vh = window.innerHeight;
+            ctx.fillStyle = '#090b12';
+            ctx.fillRect(0, 0, vw, vh);
+
+            ctx.save();
+            const sx = camera.shake ? (Math.random() - 0.5) * camera.shake * 2 : 0;
+            const sy = camera.shake ? (Math.random() - 0.5) * camera.shake * 2 : 0;
+            ctx.translate(-Math.round(camera.x + sx), -Math.round(camera.y + sy));
+
+            if (gameState === 'house') {
+                drawHouse();
+            } else if (gameState === 'street' || gameState === 'victory_anim' || gameState === 'victory') {
+                drawStreet();
+            }
+
+            // Dibujar jugador
+            if (gameState !== 'menu') {
+                drawPlayer();
+            }
+
+            // Partículas
+            for (const p of particles) {
+                ctx.globalAlpha = Math.max(0, p.life / p.maxLife);
+                ctx.fillStyle = p.color;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+                ctx.fill();
+            }
+            ctx.globalAlpha = 1;
+
+            // Trineo de Santa en Victoria
+            if (santa.active) {
+                drawSantaSleigh(santa.x, santa.y);
+            }
+
+            ctx.restore();
+        }
+
+        function drawHouse() {
+            // Suelos de habitaciones
+            ctx.fillStyle = '#3b2e26'; // Sala
+            ctx.fillRect(0, 0, HOUSE_W, HOUSE_H);
+
+            ctx.fillStyle = '#475569'; // Cocina (arriba izq)
+            ctx.fillRect(20, 20, 320, 350);
+            ctx.fillStyle = '#334155'; // Baño (abajo der)
+            ctx.fillRect(700, 390, 320, 330);
+            ctx.fillStyle = '#4a3525'; // Dormitorio (arriba der)
+            ctx.fillRect(700, 20, 320, 350);
+            ctx.fillStyle = '#2d241e'; // Estudio (abajo izq)
+            ctx.fillRect(20, 390, 320, 330);
+
+            // Alfombra en la sala
+            ctx.fillStyle = '#7f1d1d';
+            ctx.fillRect(420, 230, 160, 180);
+            ctx.strokeStyle = '#f59e0b';
+            ctx.lineWidth = 3;
+            ctx.strokeRect(426, 236, 148, 168);
+
+            // Etiquetas sutiles de habitaciones
+            ctx.fillStyle = 'rgba(255,255,255,0.22)';
+            ctx.font = 'bold 16px Fredoka, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText('COCINA', 180, 260);
+            ctx.fillText('ESTUDIO', 180, 560);
+            ctx.fillText('SALA', 500, 455);
+            ctx.fillText('DORMITORIO', 860, 260);
+            ctx.fillText('BAÑO', 860, 520);
+
+            // Muebles
+            for (const f of furniture) {
+                // Sombra
+                ctx.fillStyle = 'rgba(0,0,0,0.35)';
+                ctx.fillRect(f.x + 4, f.y + 6, f.w, f.h);
+
+                ctx.fillStyle = f.color;
+                ctx.fillRect(f.x, f.y, f.w, f.h);
+                ctx.strokeStyle = f === nearInteractable ? '#fde047' : 'rgba(255,255,255,0.25)';
+                ctx.lineWidth = f === nearInteractable ? 3.5 : 2;
+                ctx.strokeRect(f.x, f.y, f.w, f.h);
+
+                ctx.font = '24px serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(f.icon, f.x + f.w / 2, f.y + f.h / 2);
+
+                if (f.searched && !f.hasKey) {
+                    ctx.fillStyle = 'rgba(15,23,42,0.55)';
+                    ctx.fillRect(f.x, f.y, f.w, f.h);
+                }
+            }
+
+            // Paredes
+            ctx.fillStyle = '#1e293b';
+            for (const w of walls) {
+                ctx.fillRect(w.x, w.y, w.w, w.h);
+                ctx.strokeStyle = '#64748b';
+                ctx.lineWidth = 2;
+                ctx.strokeRect(w.x, w.y, w.w, w.h);
+            }
+
+            // Puerta Principal
+            const unlocked = keysFound >= TOTAL_KEYS;
+            ctx.fillStyle = unlocked ? '#22c55e' : '#b45309';
+            ctx.fillRect(mainDoor.x, mainDoor.y, mainDoor.w, mainDoor.h);
+            if (unlocked) {
+                ctx.shadowColor = '#4ade80';
+                ctx.shadowBlur = 18;
+            }
+            ctx.strokeStyle = unlocked ? '#dcfce7' : '#fbbf24';
+            ctx.lineWidth = 3;
+            ctx.strokeRect(mainDoor.x, mainDoor.y, mainDoor.w, mainDoor.h);
+            ctx.shadowBlur = 0;
+
+            ctx.font = 'bold 12px Fredoka, sans-serif';
+            ctx.fillStyle = '#fff';
+            ctx.fillText(unlocked ? 'SALIDA 🚪' : 'CERRADA 🔒', mainDoor.x + mainDoor.w / 2, mainDoor.y - 12);
+
+            // Indicador flotante sobre objeto cercano
+            if (nearInteractable && nearInteractable !== 'door') {
+                const f = nearInteractable;
+                ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+                ctx.fillRect(f.x + f.w / 2 - 44, f.y - 30, 88, 22);
+                ctx.strokeStyle = '#fde047';
+                ctx.lineWidth = 1.5;
+                ctx.strokeRect(f.x + f.w / 2 - 44, f.y - 30, 88, 22);
+                ctx.fillStyle = '#fde047';
+                ctx.font = 'bold 11px Fredoka, sans-serif';
+                ctx.fillText(f.searched ? 'Revisado' : 'Buscar [Esp]', f.x + f.w / 2, f.y - 19);
+            }
+        }
+
+        function drawStreet() {
+            // Fondo nevado nocturno
+            ctx.fillStyle = '#1e293b';
+            ctx.fillRect(0, 0, STREET_W, STREET_H);
+
+            // Asfalto central
+            ctx.fillStyle = '#0f172a';
+            ctx.fillRect(0, STREET_H / 2 - 150, STREET_W, 300);
+            ctx.fillStyle = '#f8fafc';
+            for (let x = 20; x < STREET_W; x += 90) {
+                ctx.fillRect(x, STREET_H / 2 - 5, 48, 10);
+            }
+
+            // Parches de nieve
+            ctx.fillStyle = '#cbd5e1';
+            ctx.fillRect(0, 0, STREET_W, 240);
+            ctx.fillRect(0, STREET_H - 240, STREET_W, 240);
+
+            // Farolas navideñas con luz cálida
+            for (let x = 160; x < STREET_W; x += 280) {
+                const lampYs = [STREET_H / 2 - 165, STREET_H / 2 + 165];
+                for (const ly of lampYs) {
+                    const grad = ctx.createRadialGradient(x, ly, 4, x, ly, 75);
+                    grad.addColorStop(0, 'rgba(253, 224, 71, 0.35)');
+                    grad.addColorStop(1, 'rgba(253, 224, 71, 0)');
+                    ctx.fillStyle = grad;
+                    ctx.beginPath();
+                    ctx.arc(x, ly, 75, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    ctx.fillStyle = '#fde047';
+                    ctx.beginPath();
+                    ctx.arc(x, ly, 6, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+
+            // Regalos / Botiquines
+            for (const pk of pickups) {
+                ctx.font = '24px serif';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(pk.type === 'heal' ? '🎁' : '⚡', pk.x, pk.y);
+            }
+
+            // Enemigos
+            for (const e of enemies) {
+                ctx.fillStyle = 'rgba(0,0,0,0.35)';
+                ctx.beginPath();
+                ctx.ellipse(e.x, e.y + 10, e.r, e.r * 0.5, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                if (e.hitFlash > 0) {
+                    ctx.fillStyle = '#ffffff';
+                } else if (e.type === 'vampire') {
+                    ctx.fillStyle = '#7e22ce'; // Capa morada
+                } else {
+                    ctx.fillStyle = '#16a34a'; // Zombie verde
+                }
+                ctx.beginPath();
+                ctx.arc(e.x, e.y, e.r, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.strokeStyle = e.type === 'vampire' ? '#ef4444' : '#86efac';
+                ctx.lineWidth = 2;
+                ctx.stroke();
+
+                // Ojos brillantes
+                ctx.fillStyle = e.type === 'vampire' ? '#fecaca' : '#fef08a';
+                ctx.fillRect(e.x - 5, e.y - 4, 3, 3);
+                ctx.fillRect(e.x + 2, e.y - 4, 3, 3);
+            }
+
+            // Proyectiles (bastones brillantes / estacas)
+            for (const p of projectiles) {
+                ctx.fillStyle = '#fef08a';
+                ctx.shadowColor = '#f59e0b';
+                ctx.shadowBlur = 8;
+                ctx.beginPath();
+                ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.shadowBlur = 0;
+            }
+
+            // Copos de nieve
+            ctx.fillStyle = 'rgba(255,255,255,0.85)';
+            for (const s of snowflakes) {
+                ctx.beginPath();
+                ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        function drawPlayer() {
+            if (player.invuln > 0 && Math.floor(player.invuln * 14) % 2 === 0) return;
+
+            const bob = Math.sin(player.walkCycle) * 2;
+            // Sombra
+            ctx.fillStyle = 'rgba(0,0,0,0.4)';
+            ctx.beginPath();
+            ctx.ellipse(player.x, player.y + 13, 14, 7, 0, 0, Math.PI * 2);
+            ctx.fill();
+
+            // Cuerpo (Abrigo rojo navideño)
+            ctx.fillStyle = '#dc2626';
+            ctx.beginPath();
+            ctx.arc(player.x, player.y + bob, player.r, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.strokeStyle = '#fef3c7';
+            ctx.lineWidth = 2.5;
+            ctx.stroke();
+
+            // Cabeza / Gorro
+            ctx.fillStyle = '#fde68a';
+            ctx.beginPath();
+            ctx.arc(player.x, player.y - 4 + bob, 9, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.fillStyle = '#b91c1c';
+            ctx.beginPath();
+            ctx.arc(player.x, player.y - 8 + bob, 8, Math.PI, 0);
+            ctx.fill();
+            ctx.fillStyle = '#fff';
+            ctx.beginPath();
+            ctx.arc(player.x + 7, player.y - 11 + bob, 3, 0, Math.PI * 2);
+            ctx.fill();
+        }
+
+        function drawSantaSleigh(x, y) {
+            ctx.save();
+            ctx.font = '56px serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('🦌🦌🛷🎅', x, y);
+            ctx.restore();
+        }
+
+        /* =========================================================
+         * 9. BUCLE PRINCIPAL (GAME LOOP)
+         * ========================================================= */
+        function gameLoop(timestamp) {
+            const dt = Math.min(0.05, (timestamp - lastTimestamp) / 1000);
+            lastTimestamp = timestamp;
+            update(dt);
+            draw();
+            animFrameId = requestAnimationFrame(gameLoop);
+        }
+
+        // Dibujar fondo inicial
+        draw();
+    </script>
+</body>
+</html>
