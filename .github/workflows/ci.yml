@@ -1,0 +1,118 @@
+name: CI - Operacion Nochebuena
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  security-and-static-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verificar archivos obligatorios
+        run: |
+          set -euo pipefail
+          for f in index.html css/styles.css js/crypto-rng.js js/audio.js js/model.js js/view.js js/controller.js tests/test-runner.html; do
+            test -f "$f" || { echo "Falta $f"; exit 1; }
+          done
+
+      - name: Bloquear patrones inseguros (OWASP cliente)
+        run: |
+          set -euo pipefail
+          if grep -rnE '\beval\s*\(|new\s+Function\s*\(|\.innerHTML\s*=|document\.write\s*\(' js/; then
+            echo "ERROR: Patron inseguro detectado en js/."
+            exit 1
+          fi
+
+      - name: Verificar CSP y ausencia de scripts inline en index.html
+        run: |
+          set -euo pipefail
+          grep -q "Content-Security-Policy" index.html
+          python3 - <<'PY'
+          from html.parser import HTMLParser
+
+          class ScriptChecker(HTMLParser):
+              def __init__(self):
+                  super().__init__()
+                  self.inline_count = 0
+                  self._in_script = False
+                  self._has_src = False
+                  self._buf = []
+
+              def handle_starttag(self, tag, attrs):
+                  if tag.lower() == "script":
+                      self._in_script = True
+                      attrs_dict = dict(attrs)
+                      self._has_src = bool((attrs_dict.get("src") or "").strip())
+                      self._buf = []
+
+              def handle_data(self, data):
+                  if self._in_script:
+                      self._buf.append(data)
+
+              def handle_endtag(self, tag):
+                  if tag.lower() == "script" and self._in_script:
+                      body = "".join(self._buf).strip()
+                      if not self._has_src and body:
+                          self.inline_count += 1
+                      self._in_script = False
+
+          with open("index.html", encoding="utf-8") as fh:
+              parser = ScriptChecker()
+              parser.feed(fh.read())
+          assert parser.inline_count == 0, f"Scripts inline encontrados: {parser.inline_count}"
+          print("CSP y scripts externos OK.")
+          PY
+
+  browser-e2e-tests:
+    needs: security-and-static-checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Instalar Chromium headless
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq chromium-browser || sudo apt-get install -y -qq chromium
+
+      - name: Servir estatico y ejecutar tests/test-runner.html en Chromium headless
+        run: |
+          set -euo pipefail
+          python3 -m http.server 4173 --bind 127.0.0.1 >/tmp/http.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
+
+          for i in $(seq 1 20); do
+            if curl -sf http://127.0.0.1:4173/index.html >/dev/null; then
+              break
+            fi
+            sleep 0.25
+          done
+
+          BIN=$(command -v chromium || command -v chromium-browser || command -v google-chrome)
+          DOM_DUMP=$(timeout 25s "$BIN" \
+            --headless=new \
+            --no-sandbox \
+            --disable-gpu \
+            --virtual-time-budget=4000 \
+            --dump-dom \
+            "http://127.0.0.1:4173/tests/test-runner.html" 2>/tmp/chrome.log)
+
+          echo "$DOM_DUMP" | grep -oE 'Resultado: [0-9]+/[0-9]+ pruebas aprobadas\.' || true
+
+          if echo "$DOM_DUMP" | grep -q 'class="fail"'; then
+            echo "ERROR: Se detectaron pruebas FALLIDAS en tests/test-runner.html."
+            echo "$DOM_DUMP" | grep -oE '<li class="fail">[^<]*</li>' || true
+            exit 1
+          fi
+
+          echo "$DOM_DUMP" | grep -qE 'Resultado: [1-9][0-9]*/[1-9][0-9]* pruebas aprobadas\.' || {
+            echo "ERROR: No se confirmo el resumen de pruebas aprobadas."
+            exit 1
+          }

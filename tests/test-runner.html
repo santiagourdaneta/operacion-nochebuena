@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Test Runner — Operación Nochebuena</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: #0f172a;
+      color: #f8fafc;
+      padding: 16px;
+      margin: 0;
+    }
+    .toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .btn-rerun {
+      border: 0;
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-weight: 600;
+      cursor: pointer;
+      background: #38bdf8;
+      color: #0f172a;
+    }
+    .pass { color: #4ade80; }
+    .fail { color: #f87171; }
+    ul { padding-left: 20px; }
+    iframe {
+      width: 100%;
+      max-width: 860px;
+      height: 440px;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      margin-top: 12px;
+      background: #090d16;
+    }
+  </style>
+</head>
+<body>
+  <h1>Suite de Pruebas — Operación Nochebuena</h1>
+  <div class="toolbar">
+    <button id="btn-rerun" type="button" class="btn-rerun">Re-ejecutar pruebas</button>
+    <p id="summary">Ejecutando...</p>
+  </div>
+
+  <ul id="results"></ul>
+  <iframe id="e2e-frame" src="../index.html" title="E2E Sandbox"></iframe>
+
+  <script src="../js/crypto-rng.js"></script>
+  <script src="../js/audio.js"></script>
+  <script src="../js/model.js"></script>
+  <script src="../js/view.js"></script>
+  <script src="../js/controller.js"></script>
+  <script>
+    (function () {
+      'use strict';
+
+      const resultsEl = document.getElementById('results');
+      const summaryEl = document.getElementById('summary');
+      const frameEl = document.getElementById('e2e-frame');
+      const btnRerun = document.getElementById('btn-rerun');
+      const cases = [];
+
+      function test(name, fn) {
+        cases.push({ name, fn });
+      }
+
+      function assert(cond, msg) {
+        if (!cond) throw new Error(msg || 'Assertion failed');
+      }
+
+      // 1. Unitarias: crypto-rng + bordes
+      test('Unit: shuffleCopy no muta original y conserva longitud', () => {
+        const src = [1, 2, 3, 4, 5, 6];
+        const out = window.CryptoRng.shuffleCopy(src);
+        assert(src.join(',') === '1,2,3,4,5,6', 'Original mutado');
+        assert(out.length === 6, 'Longitud inválida');
+      });
+
+      test('Unit: randomInt rechaza límites inválidos', () => {
+        let threw = false;
+        try { window.CryptoRng.randomInt(0); } catch (_) { threw = true; }
+        assert(threw, 'Debió lanzar RangeError');
+      });
+
+      // 2. Integración: Modelo + reset + temporizador + invariantes
+      test('Integration: reset oculta 3 llaves y acota dt máximo', () => {
+        const m = window.GameModel.createGameModel(window.CryptoRng);
+        const snap = m.reset();
+        const keySpots = snap.spots.filter((s) => s.hasKey).length;
+        assert(keySpots === 3, 'Debe haber exactamente 3 llaves');
+        const afterHugeDt = m.update(9999);
+        assert(afterHugeDt.remainingSeconds >= 599.9, 'dt debe estar acotado');
+      });
+
+      // 3. Estrés: tope de enemigos (DoS cliente)
+      test('Stress: 600 ticks respetan maxActiveEnemies', () => {
+        const m = window.GameModel.createGameModel(window.CryptoRng);
+        m.reset();
+        for (let i = 0; i < 600; i += 1) {
+          m.update(0.05);
+        }
+        const snap = m.getSnapshot();
+        assert(snap.enemies.length <= m.config.maxActiveEnemies, 'Excedió límite de enemigos');
+      });
+
+      // 4. Seguridad OWASP: textContent no ejecuta payloads XSS
+      test('OWASP: renderizado seguro vía textContent ante payload XSS', () => {
+        const base = window.GameModel.createGameModel(window.CryptoRng).reset();
+        base.lastMessage = '<img src=x onerror=alert(1)>';
+        const el = { textContent: '', classList: { toggle() {} } };
+        const view = window.GameView.createGameView({
+          getElementById: (id) => (id === 'status-log' ? el : null)
+        });
+        view.render(base);
+        assert(el.textContent.includes('<img'), 'Debe conservar texto literal sin HTML');
+        assert(typeof view.formatTimer === 'function', 'API vista íntegra');
+      });
+
+      // 5. Audio SRP: mock de AudioContext, mute y fallback seguro
+      test('Audio SRP: dispara oscilador con mock, respeta mute y degrada sin error', () => {
+        let oscCreated = 0;
+        const mockCtx = {
+          state: 'running',
+          currentTime: 0,
+          destination: {},
+          resume: () => Promise.resolve(),
+          createOscillator() {
+            oscCreated += 1;
+            return {
+              type: 'sine',
+              frequency: { setValueAtTime() {} },
+              connect() {},
+              start() {},
+              stop() {}
+            };
+          },
+          createGain() {
+            return {
+              gain: {
+                setValueAtTime() {},
+                exponentialRampToValueAtTime() {}
+              },
+              connect() {}
+            };
+          }
+        };
+
+        const engine = window.GameAudio.createAudioEngine(() => mockCtx);
+        assert(engine.playKeyFound() === true, 'Debe reproducir tono de llave');
+        assert(oscCreated === 1, 'Debe crear exactamente un oscilador');
+
+        engine.setMuted(true);
+        assert(engine.playShot() === false, 'Silenciado no debe reproducir');
+        assert(oscCreated === 1, 'No debe crear oscilador al estar silenciado');
+
+        const fallback = window.GameAudio.createAudioEngine(() => {
+          throw new Error('Audio bloqueado');
+        });
+        assert(fallback.playVictory() === false, 'Debe degradar sin lanzar error');
+      });
+
+      // 6. Controlador MVC: inyección de audio + destroy limpio
+      test('Controller MVC: acepta audio inyectado y limpia listeners en destroy', () => {
+        const m = window.GameModel.createGameModel(window.CryptoRng);
+        const v = window.GameView.createGameView({ getElementById: () => null });
+        const audio = window.GameAudio.createAudioEngine(() => null);
+        const ctrl = window.GameController.createGameController(document, m, v, audio);
+        assert(typeof ctrl.init === 'function' && typeof ctrl.destroy === 'function', 'API incompleta');
+        ctrl.destroy();
+      });
+
+      // 7. Controlador + DOM: botón mute alterna audio.setMuted() y aria-pressed
+      test('Controller DOM: btn-mute alterna audio.setMuted(), texto y aria-pressed', () => {
+        const listeners = {};
+        const mockBtn = {
+          textContent: '',
+          attrs: {},
+          addEventListener(evt, fn) { listeners[evt] = fn; },
+          removeEventListener(evt) { delete listeners[evt]; },
+          setAttribute(k, v) { this.attrs[k] = v; }
+        };
+        const mockDoc = {
+          addEventListener() {},
+          removeEventListener() {},
+          getElementById(id) { return id === 'btn-mute' ? mockBtn : null; },
+          querySelectorAll() { return []; }
+        };
+
+        let mutedState = false;
+        const mockAudio = {
+          playKeyFound() { return false; },
+          playDoorUnlock() { return false; },
+          playShot() { return false; },
+          playVictory() { return false; },
+          setMuted(v) { mutedState = Boolean(v); },
+          isMuted() { return mutedState; }
+        };
+
+        const m = window.GameModel.createGameModel(window.CryptoRng);
+        const v = window.GameView.createGameView({ getElementById: () => null });
+        const ctrl = window.GameController.createGameController(mockDoc, m, v, mockAudio);
+
+        ctrl.init();
+        assert(mockBtn.textContent === 'Audio: ON', 'Estado inicial debe ser Audio: ON');
+        assert(mockBtn.attrs['aria-pressed'] === 'false', 'aria-pressed inicial inválido');
+
+        listeners.click();
+        assert(mutedState === true && mockBtn.textContent === 'Audio: OFF', 'Debe silenciar');
+        assert(mockBtn.attrs['aria-pressed'] === 'true', 'aria-pressed debe ser true');
+
+        listeners.click();
+        assert(mutedState === false && mockBtn.textContent === 'Audio: ON', 'Debe reactivar');
+
+        ctrl.destroy();
+        assert(!listeners.click, 'destroy debe remover el listener de btn-mute');
+      });
+
+      function waitForIframeReady(timeoutMs) {
+              const limit = timeoutMs || 2500;
+              const start = performance.now();
+              return new Promise((resolve) => {
+                function check() {
+                  try {
+                    const doc = frameEl.contentDocument;
+                    if (doc && doc.getElementById('hud-timer')) {
+                      resolve(doc);
+                      return;
+                    }
+                  } catch (_) {
+                    resolve(null);
+                    return;
+                  }
+                  if (performance.now() - start >= limit) {
+                    resolve(frameEl.contentDocument || null);
+                    return;
+                  }
+                  requestAnimationFrame(check);
+                }
+                check();
+              });
+            }
+
+            function resetIframeGame() {
+              try {
+                const doc = frameEl.contentDocument;
+                if (!doc) return false;
+                const btnRestart = doc.getElementById('btn-restart');
+                if (btnRestart && typeof btnRestart.click === 'function') {
+                  btnRestart.click();
+                  return true;
+                }
+              } catch (_) {
+                // Cross-origin o sandbox restringido
+              }
+              return false;
+            }
+
+            async function runSuite() {
+              resultsEl.textContent = '';
+              let passed = 0;
+              let total = cases.length;
+
+              const addResult = (ok, label) => {
+                const li = document.createElement('li');
+                li.className = ok ? 'pass' : 'fail';
+                li.textContent = `${ok ? 'PASS' : 'FAIL'} — ${label}`;
+                resultsEl.appendChild(li);
+                if (ok) passed += 1;
+              };
+
+              for (const c of cases) {
+                try {
+                  c.fn();
+                  addResult(true, c.name);
+                } catch (err) {
+                  addResult(false, `${c.name}: ${err.message}`);
+                }
+              }
+
+              // E2E + Seguridad OWASP en <iframe>
+              total += 1;
+              try {
+                const doc = await waitForIframeReady(2500);
+                assert(doc, 'No se pudo acceder a contentDocument del iframe (usa un servidor HTTP local).');
+
+                const timerEl = doc.getElementById('hud-timer');
+                assert(timerEl, 'HUD ausente en iframe');
+                assert(timerEl.textContent === '10:00', `Temporizador inicial incorrecto: ${timerEl.textContent}`);
+
+                const cspMeta = doc.querySelector('meta[http-equiv="Content-Security-Policy"]');
+                assert(cspMeta, 'Falta meta Content-Security-Policy en index.html');
+
+                const policy = (cspMeta.getAttribute('content') || '').trim();
+                assert(policy.length > 0, 'Content-Security-Policy vacía');
+                assert(policy.includes("default-src 'self'"), 'Falta directiva default-src self');
+                assert(policy.includes("object-src 'none'"), 'Falta directiva object-src none');
+
+                const inlineScripts = Array.from(doc.querySelectorAll('script')).filter((script) => {
+                  const hasSrc = Boolean((script.getAttribute('src') || '').trim());
+                  const hasBody = Boolean((script.textContent || '').trim());
+                  return !hasSrc && hasBody;
+                });
+                assert(
+                  inlineScripts.length === 0,
+                  `Se detectaron ${inlineScripts.length} script(s) inline en el iframe`
+                );
+
+                addResult(true, 'E2E iframe: HUD 10:00, meta CSP válida y cero scripts inline');
+              } catch (err) {
+                addResult(false, `E2E iframe: ${err.message}`);
+              }
+
+              summaryEl.textContent = `Resultado: ${passed}/${total} pruebas aprobadas.`;
+            }
+
+            async function handleRerunClick() {
+              const restarted = resetIframeGame();
+              await new Promise((r) => requestAnimationFrame(r));
+              await runSuite();
+              if (restarted) {
+                summaryEl.textContent = `${summaryEl.textContent} (Iframe reiniciado a 10:00).`;
+              }
+            }
+
+            if (btnRerun) {
+              btnRerun.addEventListener('click', handleRerunClick);
+            }
+
+            if (frameEl.contentDocument && frameEl.contentDocument.readyState === 'complete') {
+              runSuite();
+            } else {
+              frameEl.addEventListener('load', runSuite, { once: true });
+            }
+    })();
+  </script>
+</body>
+</html>
