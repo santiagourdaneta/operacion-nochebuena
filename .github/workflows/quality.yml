@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 concurrency:
   group: quality-${{ github.ref }}
   cancel-in-progress: true
@@ -32,22 +35,22 @@ jobs:
       - name: Run ESLint
         run: npm run lint
 
-        - name: Verify CSP meta and no inline scripts in index.html
-                run: |
-                  node -e '
-                    const fs = require("fs");
-                    const html = fs.readFileSync("index.html", "utf8");
-                    if (!/http-equiv=["'\'']Content-Security-Policy["'\'']/i.test(html)) {
-                      throw new Error("Falta meta Content-Security-Policy en index.html");
-                    }
-                    if (!html.includes("default-src '\''self'\''")) {
-                      throw new Error("Falta default-src self en CSP");
-                    }
-                    const inlineScripts = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)]
-                      .map((m) => m[1].trim())
-                      .filter(Boolean);
-                    if (inlineScripts.length > 0) {
-                      throw new Error(`Se detectaron ${inlineScripts.length} script(s) inline en index.html`);
-                    }
-                    console.log("CSP y ausencia de scripts inline verificados.");
-                  '
+      - name: Verify CSP meta and no inline scripts in index.html
+        run: |
+          node -e '
+            const fs = require("fs");
+            const html = fs.readFileSync("index.html", "utf8");
+            if (!/http-equiv=["'\'']Content-Security-Policy["'\'']/i.test(html)) {
+              throw new Error("Falta meta Content-Security-Policy en index.html");
+            }
+            if (!html.includes("default-src '\''self'\''")) {
+              throw new Error("Falta default-src self en CSP");
+            }
+            const inlineScripts = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)]
+              .map((m) => m[1].trim())
+              .filter(Boolean);
+            if (inlineScripts.length > 0) {
+              throw new Error(`Se detectaron ${inlineScripts.length} script(s) inline en index.html`);
+            }
+            console.log("CSP y ausencia de scripts inline verificados.");
+          '
