@@ -64,10 +64,18 @@
       if (snap.kills > prevKills && typeof audio.playShot === 'function') {
         audio.playShot();
       }
-      if (prevStatus !== 'victory' && snap.status === 'victory' && typeof audio.playVictory === 'function') {
+      if (
+        prevStatus !== 'victory' &&
+        snap.status === 'victory' &&
+        typeof audio.playVictory === 'function'
+      ) {
         audio.playVictory();
       }
-      if (prevStatus !== 'defeat' && snap.status === 'defeat' && typeof audio.playDefeat === 'function') {
+      if (
+        prevStatus !== 'defeat' &&
+        snap.status === 'defeat' &&
+        typeof audio.playDefeat === 'function'
+      ) {
         audio.playDefeat();
       }
     }
@@ -100,7 +108,12 @@
       const snap = res && res.snapshot ? res.snapshot : model.getSnapshot();
       if (res && res.event === 'key_found' && audio && typeof audio.playKeyFound === 'function') {
         audio.playKeyFound();
-      } else if (res && res.event === 'door_unlock' && audio && typeof audio.playDoorUnlock === 'function') {
+      } else if (
+        res &&
+        res.event === 'door_unlock' &&
+        audio &&
+        typeof audio.playDoorUnlock === 'function'
+      ) {
         audio.playDoorUnlock();
       }
       view.render(snap);
@@ -254,9 +267,10 @@
     const boot = () => {
       if (global.__operacionNochebuenaCtrl) return;
       if (!global.GameModel || !global.GameView || !global.CryptoRng) return;
-      const audioEngine = global.GameAudio && typeof global.GameAudio.createAudioEngine === 'function'
-        ? global.GameAudio.createAudioEngine()
-        : null;
+      const audioEngine =
+        global.GameAudio && typeof global.GameAudio.createAudioEngine === 'function'
+          ? global.GameAudio.createAudioEngine()
+          : null;
       const model = global.GameModel.createGameModel(global.CryptoRng);
       const view = global.GameView.createGameView(document);
       const ctrl = createGameController(document, model, view, audioEngine);

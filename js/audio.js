@@ -7,12 +7,13 @@
    * degrada a un no-op seguro sin lanzar excepciones.
    */
   function createAudioEngine(audioCtxFactory) {
-    const factory = typeof audioCtxFactory === 'function'
-      ? audioCtxFactory
-      : () => {
-          const Ctor = global.AudioContext || global.webkitAudioContext;
-          return Ctor ? new Ctor() : null;
-        };
+    const factory =
+      typeof audioCtxFactory === 'function'
+        ? audioCtxFactory
+        : () => {
+            const Ctor = global.AudioContext || global.webkitAudioContext;
+            return Ctor ? new Ctor() : null;
+          };
 
     let ctx = null;
     let muted = false;
@@ -35,7 +36,11 @@
 
     function playTone(freq, durationSec, type, gainPeak) {
       const audio = ensureContext();
-      if (!audio || typeof audio.createOscillator !== 'function' || typeof audio.createGain !== 'function') {
+      if (
+        !audio ||
+        typeof audio.createOscillator !== 'function' ||
+        typeof audio.createGain !== 'function'
+      ) {
         return false;
       }
       try {

@@ -1,10 +1,11 @@
 (function (global) {
   'use strict';
 
-  const SANTA_TIMEOUT_MESSAGE = 'Por tu culpa no pude llegar a tiempo para entregarle los regalos a los niños';
+  const SANTA_TIMEOUT_MESSAGE =
+    'Por tu culpa no pude llegar a tiempo para entregarle los regalos a los niños';
   const HOME_BREACH_SECONDS = 60;
 
- const DEFAULT_CONFIG = {
+  const DEFAULT_CONFIG = {
     worldWidth: 800,
     worldHeight: 520,
     durationSeconds: 180,
@@ -29,12 +30,17 @@
   }
 
   function createGameModel(rng) {
-    const safeRng = rng && typeof rng.randomInt === 'function' && typeof rng.shuffleCopy === 'function'
-      ? rng
-      : {
-          randomInt(max) { return Math.floor(Math.random() * max); },
-          shuffleCopy(arr) { return arr.slice(); }
-        };
+    const safeRng =
+      rng && typeof rng.randomInt === 'function' && typeof rng.shuffleCopy === 'function'
+        ? rng
+        : {
+            randomInt(max) {
+              return Math.floor(Math.random() * max);
+            },
+            shuffleCopy(arr) {
+              return arr.slice();
+            }
+          };
 
     const config = Object.freeze({ ...DEFAULT_CONFIG });
 
@@ -57,18 +63,19 @@
       autoShotActive: false,
       santaCrying: false,
       overlayTitle: 'Operación Nochebuena',
-      overlayMessage: 'Busca 3 llaves en la casa, abre la puerta y derrota 150 enemigos en 3 minutos.',
+      overlayMessage:
+        'Busca 3 llaves en la casa, abre la puerta y derrota 150 enemigos en 3 minutos.',
       lastMessage: 'Listo para comenzar. Tienes 3 minutos.',
       spots: createDefaultSpots(),
-     player: {
-       x: 400,
-       y: 260,
-       hp: 100,
-       aimAngle: 0,
-       moving: false,
-       shootCooldown: 0,
-       invulnTimer: 0
-     },
+      player: {
+        x: 400,
+        y: 260,
+        hp: 100,
+        aimAngle: 0,
+        moving: false,
+        shootCooldown: 0,
+        invulnTimer: 0
+      },
       enemies: [],
       projectiles: [],
       spawnTimer: 0,
@@ -100,7 +107,7 @@
       }
     }
 
-function reset() {
+    function reset() {
       moveInput.dx = 0;
       moveInput.dy = 0;
       moveInput.firing = false;
@@ -116,18 +123,19 @@ function reset() {
       state.autoShotActive = false;
       state.santaCrying = false;
       state.overlayTitle = 'Operación Nochebuena';
-      state.overlayMessage = 'Busca 3 llaves en la casa, abre la puerta y derrota 150 enemigos en 3 minutos.';
+      state.overlayMessage =
+        'Busca 3 llaves en la casa, abre la puerta y derrota 150 enemigos en 3 minutos.';
       state.lastMessage = 'Partida reiniciada. Tienes 03:00.';
       state.spots = createDefaultSpots();
       hideKeys();
       state.player = {
-       x: 400,
-         y: 260,
-         hp: 100,
-         aimAngle: 0,
-         moving: false,
-         shootCooldown: 0,
-         invulnTimer: 0
+        x: 400,
+        y: 260,
+        hp: 100,
+        aimAngle: 0,
+        moving: false,
+        shootCooldown: 0,
+        invulnTimer: 0
       };
       state.enemies = [];
       state.projectiles = [];
@@ -170,7 +178,8 @@ function reset() {
       state.santaCrying = false;
       state.enemies = [];
       state.overlayTitle = '¡Invadieron la casa!';
-      state.overlayMessage = 'Pasó 1 minuto sin las 3 llaves: los zombis y vampiros entraron a la casa.';
+      state.overlayMessage =
+        'Pasó 1 minuto sin las 3 llaves: los zombis y vampiros entraron a la casa.';
       state.lastMessage = state.overlayMessage;
     }
 
@@ -230,13 +239,12 @@ function reset() {
       if (state.status !== 'playing' || state.player.shootCooldown > 0) {
         return false;
       }
-      const aim = typeof angle === 'number' && Number.isFinite(angle) ? angle : state.player.aimAngle;
+      const aim =
+        typeof angle === 'number' && Number.isFinite(angle) ? angle : state.player.aimAngle;
       state.player.aimAngle = aim;
       state.player.shootCooldown = 0.22;
 
-      const angles = state.tripleShotActive
-        ? [aim - 0.18, aim, aim + 0.18]
-        : [aim];
+      const angles = state.tripleShotActive ? [aim - 0.18, aim, aim + 0.18] : [aim];
 
       for (const a of angles) {
         state.projectiles.push({
@@ -257,20 +265,29 @@ function reset() {
       const side = safeRng.randomInt(4);
       let x = 20;
       let y = 20;
-      if (side === 0) { x = safeRng.randomInt(config.worldWidth); y = 16; }
-      else if (side === 1) { x = config.worldWidth - 16; y = safeRng.randomInt(config.worldHeight); }
-      else if (side === 2) { x = safeRng.randomInt(config.worldWidth); y = config.worldHeight - 16; }
-      else { x = 16; y = safeRng.randomInt(config.worldHeight); }
+      if (side === 0) {
+        x = safeRng.randomInt(config.worldWidth);
+        y = 16;
+      } else if (side === 1) {
+        x = config.worldWidth - 16;
+        y = safeRng.randomInt(config.worldHeight);
+      } else if (side === 2) {
+        x = safeRng.randomInt(config.worldWidth);
+        y = config.worldHeight - 16;
+      } else {
+        x = 16;
+        y = safeRng.randomInt(config.worldHeight);
+      }
 
-     const kind = safeRng.randomInt(10) < 4 ? 'vampire' : 'zombie';
-           state.enemies.push({
-             kind,
-             x,
-             y,
-             hp: kind === 'vampire' ? 35 : 25,
-             speed: kind === 'vampire' ? 92 : 64,
-             phase: safeRng.randomInt(360) * 0.017
-           });
+      const kind = safeRng.randomInt(10) < 4 ? 'vampire' : 'zombie';
+      state.enemies.push({
+        kind,
+        x,
+        y,
+        hp: kind === 'vampire' ? 35 : 25,
+        speed: kind === 'vampire' ? 92 : 64,
+        phase: safeRng.randomInt(360) * 0.017
+      });
     }
 
     function update(rawDt, input) {
@@ -308,8 +325,14 @@ function reset() {
       if (len > 0) {
         const nx = dx / len;
         const ny = dy / len;
-        state.player.x = Math.max(28, Math.min(config.worldWidth - 28, state.player.x + nx * config.playerSpeed * dt));
-        state.player.y = Math.max(28, Math.min(config.worldHeight - 28, state.player.y + ny * config.playerSpeed * dt));
+        state.player.x = Math.max(
+          28,
+          Math.min(config.worldWidth - 28, state.player.x + nx * config.playerSpeed * dt)
+        );
+        state.player.y = Math.max(
+          28,
+          Math.min(config.worldHeight - 28, state.player.y + ny * config.playerSpeed * dt)
+        );
         state.player.moving = true;
         if (typeof aimAngle !== 'number') {
           state.player.aimAngle = Math.atan2(ny, nx);
@@ -336,7 +359,13 @@ function reset() {
         b.x += b.vx * dt;
         b.y += b.vy * dt;
         b.ttl -= dt;
-        if (b.ttl <= 0 || b.x < 0 || b.x > config.worldWidth || b.y < 0 || b.y > config.worldHeight) {
+        if (
+          b.ttl <= 0 ||
+          b.x < 0 ||
+          b.x > config.worldWidth ||
+          b.y < 0 ||
+          b.y > config.worldHeight
+        ) {
           state.projectiles.splice(i, 1);
         }
       }
@@ -375,19 +404,22 @@ function reset() {
           }
           if (killed) continue;
 
-         if (Math.hypot(e.x - state.player.x, e.y - state.player.y) <= 22 && state.player.invulnTimer <= 0) {
-           state.player.hp = Math.max(0, state.player.hp - 4);
-           state.player.invulnTimer = 0.45;
-           if (state.player.hp <= 0) {
-             state.status = 'defeat';
-             state.santaCrying = false;
-             state.autoShotActive = false;
-             state.overlayTitle = 'Derrota';
-             state.overlayMessage = 'Los zombis y vampiros te superaron. ¡Inténtalo de nuevo!';
-             state.lastMessage = 'Te quedaste sin HP.';
-             return getSnapshot();
-           }
-         }
+          if (
+            Math.hypot(e.x - state.player.x, e.y - state.player.y) <= 22 &&
+            state.player.invulnTimer <= 0
+          ) {
+            state.player.hp = Math.max(0, state.player.hp - 4);
+            state.player.invulnTimer = 0.45;
+            if (state.player.hp <= 0) {
+              state.status = 'defeat';
+              state.santaCrying = false;
+              state.autoShotActive = false;
+              state.overlayTitle = 'Derrota';
+              state.overlayMessage = 'Los zombis y vampiros te superaron. ¡Inténtalo de nuevo!';
+              state.lastMessage = 'Te quedaste sin HP.';
+              return getSnapshot();
+            }
+          }
         }
       }
 

@@ -1,82 +1,103 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="es">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none';" />
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none';"
+    />
 
     <title>Operación Nochebuena: Llaves y Colmillos</title>
-    <meta name="description" content="Juego 2D en HTML/CSS/JS para celular y PC: escape room de 3 min + acción navideña contra zombis y vampiros. Busca 3 llaves en casa, abre la puerta y derrota oleadas de vampiros y zombis en menos de 3 minutos para que llegue Santa Claus." />
+    <meta
+      name="description"
+      content="Juego 2D en HTML/CSS/JS para celular y PC: escape room de 3 min + acción navideña contra zombis y vampiros. Busca 3 llaves en casa, abre la puerta y derrota oleadas de vampiros y zombis en menos de 3 minutos para que llegue Santa Claus."
+    />
 
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="es_ES" />
     <meta property="og:url" content="https://santiagourdaneta.github.io/operacion-nochebuena/" />
     <meta property="og:title" content="Operación Nochebuena: Llaves y Colmillos" />
-    <meta property="og:description" content="Juego 2D en HTML/CSS/JS para celular y PC: escape room de 3 min + acción navideña contra zombis y vampiros." />
-    <meta property="og:image" content="https://santiagourdaneta.github.io/operacion-nochebuena/ScreenShot.png" />
+    <meta
+      property="og:description"
+      content="Juego 2D en HTML/CSS/JS para celular y PC: escape room de 3 min + acción navideña contra zombis y vampiros."
+    />
+    <meta
+      property="og:image"
+      content="https://santiagourdaneta.github.io/operacion-nochebuena/ScreenShot.png"
+    />
 
     <meta name="theme-color" content="#0f172a" />
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230f172a'/%3E%3Ccircle cx='32' cy='32' r='16' fill='none' stroke='%23facc15' stroke-width='6'/%3E%3Crect x='42' y='29' width='14' height='6' rx='2' fill='%23facc15'/%3E%3C/svg%3E" />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%230f172a'/%3E%3Ccircle cx='32' cy='32' r='16' fill='none' stroke='%23facc15' stroke-width='6'/%3E%3Crect x='42' y='29' width='14' height='6' rx='2' fill='%23facc15'/%3E%3C/svg%3E"
+    />
 
     <link rel="stylesheet" href="css/styles.css" />
-</head>
-<body>
-  <main class="app-shell" aria-label="Operación Nochebuena">
-    <header class="hud" role="region" aria-label="Estado de partida">
-      <div class="hud-item">
-        <span class="hud-label">Tiempo</span>
-        <strong id="hud-timer" class="hud-value">03:00</strong>
-      </div>
-      <div class="hud-item">
-        <span class="hud-label">Fase</span>
-        <strong id="hud-phase" class="hud-value">Casa</strong>
-      </div>
-      <div class="hud-item">
-        <span class="hud-label">Llaves</span>
-        <strong id="hud-keys" class="hud-value">0/3</strong>
-      </div>
-      <div class="hud-item">
-        <span class="hud-label">Bajas</span>
-        <strong id="hud-kills" class="hud-value">0/150</strong>
-      </div>
-      <div class="hud-item">
-        <span class="hud-label">HP</span>
-        <strong id="hud-hp" class="hud-value">100</strong>
-      </div>
-    </header>
-
-    <section class="stage-wrap">
-      <canvas id="game-canvas" width="800" height="520" aria-label="Tablero del juego"></canvas>
-      <div id="overlay-panel" class="overlay hidden" role="dialog" aria-live="polite">
-        <h1 id="overlay-title" class="overlay-title"></h1>
-        <p id="overlay-message" class="overlay-message"></p>
-        <button id="btn-start" type="button" class="btn-primary">Iniciar partida</button>
-      </div>
-    </section>
-
-    <section class="controls-bar" aria-label="Controles">
-      <div class="touch-group">
-        <button type="button" class="btn-ctrl" data-dir="up" aria-label="Arriba">▲</button>
-        <div class="touch-row">
-          <button type="button" class="btn-ctrl" data-dir="left" aria-label="Izquierda">◀</button>
-          <button type="button" class="btn-ctrl" data-dir="down" aria-label="Abajo">▼</button>
-          <button type="button" class="btn-ctrl" data-dir="right" aria-label="Derecha">▶</button>
+  </head>
+  <body>
+    <main class="app-shell" aria-label="Operación Nochebuena">
+      <header class="hud" role="region" aria-label="Estado de partida">
+        <div class="hud-item">
+          <span class="hud-label">Tiempo</span>
+          <strong id="hud-timer" class="hud-value">03:00</strong>
         </div>
-      </div>
-      <div class="action-group">
-        <button id="btn-interact" type="button" class="btn-secondary">Buscar / Abrir</button>
-        <button id="btn-mute" type="button" class="btn-ghost" aria-pressed="false">Audio: ON</button>
-        <button id="btn-restart" type="button" class="btn-ghost">Reiniciar</button>
-      </div>
-    </section>
+        <div class="hud-item">
+          <span class="hud-label">Fase</span>
+          <strong id="hud-phase" class="hud-value">Casa</strong>
+        </div>
+        <div class="hud-item">
+          <span class="hud-label">Llaves</span>
+          <strong id="hud-keys" class="hud-value">0/3</strong>
+        </div>
+        <div class="hud-item">
+          <span class="hud-label">Bajas</span>
+          <strong id="hud-kills" class="hud-value">0/150</strong>
+        </div>
+        <div class="hud-item">
+          <span class="hud-label">HP</span>
+          <strong id="hud-hp" class="hud-value">100</strong>
+        </div>
+      </header>
 
-    <p id="status-log" class="status-log" role="status" aria-live="polite"></p>
-  </main>
+      <section class="stage-wrap">
+        <canvas id="game-canvas" width="800" height="520" aria-label="Tablero del juego"></canvas>
+        <div id="overlay-panel" class="overlay hidden" role="dialog" aria-live="polite">
+          <h1 id="overlay-title" class="overlay-title"></h1>
+          <p id="overlay-message" class="overlay-message"></p>
+          <button id="btn-start" type="button" class="btn-primary">Iniciar partida</button>
+        </div>
+      </section>
 
-  <script src="js/crypto-rng.js" defer></script>
-  <script src="js/audio.js" defer></script>
-  <script src="js/model.js" defer></script>
-  <script src="js/view.js" defer></script>
-  <script src="js/controller.js" defer></script>
-</body>
+      <section class="controls-bar" aria-label="Controles">
+        <div class="touch-group">
+          <button type="button" class="btn-ctrl" data-dir="up" aria-label="Arriba">▲</button>
+          <div class="touch-row">
+            <button type="button" class="btn-ctrl" data-dir="left" aria-label="Izquierda">◀</button>
+            <button type="button" class="btn-ctrl" data-dir="down" aria-label="Abajo">▼</button>
+            <button type="button" class="btn-ctrl" data-dir="right" aria-label="Derecha">▶</button>
+          </div>
+        </div>
+        <div class="action-group">
+          <button id="btn-interact" type="button" class="btn-secondary">Buscar / Abrir</button>
+          <button id="btn-mute" type="button" class="btn-ghost" aria-pressed="false">
+            Audio: ON
+          </button>
+          <button id="btn-restart" type="button" class="btn-ghost">Reiniciar</button>
+        </div>
+      </section>
+
+      <p id="status-log" class="status-log" role="status" aria-live="polite"></p>
+    </main>
+
+    <script src="js/crypto-rng.js" defer></script>
+    <script src="js/audio.js" defer></script>
+    <script src="js/model.js" defer></script>
+    <script src="js/view.js" defer></script>
+    <script src="js/controller.js" defer></script>
+  </body>
 </html>
