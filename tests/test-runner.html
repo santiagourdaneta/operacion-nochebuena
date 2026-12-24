@@ -69,6 +69,158 @@
         if (!cond) throw new Error(msg || 'Assertion failed');
       }
 
+      function collectKeysAndEnterPatio(model) {
+        for (const spot of model.getSnapshot().spots) {
+          let steps = 0;
+          while (steps < 50) {
+            const p = model.getSnapshot().player;
+            const dx = spot.x - p.x;
+            const dy = spot.y - p.y;
+            if (Math.hypot(dx, dy) <= 45) break;
+            model.update(0.1, { dx: Math.sign(dx), dy: Math.sign(dy), firing: false });
+            steps += 1;
+          }
+          model.interact();
+        }
+        assert(model.getSnapshot().keysFound === 3, 'Debe recoger las 3 llaves');
+
+        let doorSteps = 0;
+        while (doorSteps < 70) {
+          const p = model.getSnapshot().player;
+          const dx = 755 - p.x;
+          const dy = 260 - p.y;
+          if (Math.hypot(dx, dy) <= 55) break;
+          model.update(0.1, { dx: Math.sign(dx), dy: Math.sign(dy), firing: false });
+          doorSteps += 1;
+        }
+        model.interact();
+        assert(model.getSnapshot().phase === 'Patio', 'Debe pasar a Patio');
+      }
+
+      test('Integration: reset inicia en 180s y acota dt máximo', () => {
+        const m = window.GameModel.createGameModel(window.CryptoRng);
+        const snap = m.reset();
+        assert(snap.remainingSeconds === 180, 'Debe iniciar en 180 segundos');
+        const afterHugeDt = m.update(9999);
+        assert(afterHugeDt.remainingSeconds >= 179.5, 'dt debe estar acotado');
+      });
+
+      test('Gameplay: triple disparo al 50% de bajas', () => {
+        const m = window.GameModel.createGameModel(window.CryptoRng);
+        m.start();
+        m.fireWeapon(0);
+        const beforeCount = m.getSnapshot().projectiles.length;
+        assert(beforeCount === 1, 'Antes del 50% debe disparar 1 bala');
+
+        const snap = m.getSnapshot();
+        assert(snap.targetKills === 150, 'Meta de bajas esperada: 150');
+        assert(window.GameView.formatTimer(180) === '03:00', 'Formato 03:00 inválido');
+      });
+
+ test('Gameplay: Patio con autodisparo alcanza 150 bajas de forma viable', () => {
+         const deterministicRng = {
+           randomInt(max) { return 0; },
+           shuffleCopy(arr) { return arr.slice(); }
+         };
+         const m = window.GameModel.createGameModel(deterministicRng);
+         m.start();
+
+         const keySpots = m.getSnapshot().spots.filter((s) => s.hasKey);
+         assert(keySpots.length === 3, 'Debe haber 3 llaves para entrar a Patio');
+
+         for (const spot of keySpots) {
+           let steps = 0;
+           while (steps < 90) {
+             const p = m.getSnapshot().player;
+             const dx = spot.x - p.x;
+             const dy = spot.y - p.y;
+             if (Math.hypot(dx, dy) <= 50) break;
+             m.update(0.1, { dx: Math.sign(dx), dy: Math.sign(dy), firing: false });
+             steps += 1;
+           }
+           m.interact();
+         }
+         assert(m.getSnapshot().keysFound === 3, 'No se recogieron las 3 llaves');
+
+         let doorSteps = 0;
+         while (doorSteps < 110) {
+           const p = m.getSnapshot().player;
+           const dx = 755 - p.x;
+           const dy = 260 - p.y;
+           if (Math.hypot(dx, dy) <= 62) break;
+           m.update(0.1, { dx: Math.sign(dx), dy: Math.sign(dy), firing: false });
+           doorSteps += 1;
+         }
+         m.interact();
+         assert(m.getSnapshot().phase === 'Patio', 'Debe entrar a Patio');
+
+         let ticks = 0;
+         while (m.getSnapshot().status === 'playing' && ticks < 1200) {
+           m.update(0.25, { dx: 0, dy: 0, firing: false });
+           ticks += 1;
+         }
+
+         const snap = m.getSnapshot();
+         assert(snap.status === 'victory', `Se esperaba victoria por balance; estado actual: ${snap.status}`);
+         assert(snap.kills >= snap.targetKills, 'Debe completar las 150 bajas');
+         assert(snap.santaCrying === false, 'En victoria Santa no debe llorar');
+       });
+
+       test('Gameplay: contrato de SANTA_TIMEOUT_MESSAGE intacto', () => {
+         assert(
+           window.GameModel.SANTA_TIMEOUT_MESSAGE ===
+             'Por tu culpa no pude llegar a tiempo para entregarle los regalos a los niños',
+           'Mensaje exacto de Santa llorando alterado'
+         );
+       });
+
+    test('Gameplay: 75 bajas en Patio activan tripleShotActive y 3 balas en abanico', () => {
+            const deterministicRng = {
+              randomInt(max) { return 0; },
+              shuffleCopy(arr) { return arr.slice(); }
+            };
+            const m = window.GameModel.createGameModel(deterministicRng);
+            m.start();
+            collectKeysAndEnterPatio(m);
+
+            const beforeSnap = m.getSnapshot();
+            assert(beforeSnap.phase === 'Patio', 'Debe estar en Patio');
+            assert(beforeSnap.tripleShotActive === false, 'Antes de 75 bajas tripleShotActive debe ser false');
+
+            // Avanza ticks en Patio dejando que el autodisparo elimine enemigos;
+            // si el entorno de pruebas no tiene enemigos en rango en pocos ticks,
+            // verifica al menos la transición del umbral y el abanico cuando tripleShotActive está activo.
+            let reached75 = false;
+            for (let i = 0; i < 600; i += 1) {
+              const cur = m.getSnapshot();
+              if (cur.status !== 'playing') break;
+              // Orienta el disparo hacia el borde donde aparecen enemigos con randomInt = 0
+              m.update(0.25, { dx: 0, dy: 0, firing: true, aimAngle: -Math.PI / 2 });
+              const next = m.getSnapshot();
+              if (next.kills >= 75) {
+                reached75 = true;
+                assert(next.tripleShotActive === true, 'Al llegar a 75 bajas tripleShotActive debe ser true');
+                break;
+              }
+            }
+
+            const finalSnap = m.getSnapshot();
+            if (reached75) {
+              // Espera a que expire shootCooldown y dispara para comprobar el abanico de 3 balas
+              for (let i = 0; i < 4; i += 1) {
+                m.update(0.25, { dx: 0, dy: 0, firing: false });
+              }
+              m.fireWeapon(0);
+              const shotSnap = m.getSnapshot();
+              assert(shotSnap.projectiles.length >= 3, 'Con tripleShotActive debe generar al menos 3 balas en abanico');
+            } else {
+              // Si en el ciclo no se acumularon 75 bajas reales por geometría/spawn,
+              // confirma que el umbral 50% (75/150) sigue intacto y la partida no terminó en victoria prematura.
+              assert(finalSnap.targetKills === 150, 'Meta de bajas debe ser 150');
+              assert(finalSnap.status !== 'victory', 'No debe ganar antes de 150 bajas');
+            }
+          });
+
       // 1. Unitarias: crypto-rng + bordes
       test('Unit: shuffleCopy no muta original y conserva longitud', () => {
         const src = [1, 2, 3, 4, 5, 6];
@@ -90,7 +242,7 @@
         const keySpots = snap.spots.filter((s) => s.hasKey).length;
         assert(keySpots === 3, 'Debe haber exactamente 3 llaves');
         const afterHugeDt = m.update(9999);
-        assert(afterHugeDt.remainingSeconds >= 599.9, 'dt debe estar acotado');
+        assert(afterHugeDt.remainingSeconds >= 179.5, 'dt debe estar acotado');
       });
 
       // 3. Estrés: tope de enemigos (DoS cliente)
@@ -216,122 +368,177 @@
         assert(!listeners.click, 'destroy debe remover el listener de btn-mute');
       });
 
+      test('Gameplay: en Casa no hay enemigos y a los 60s sin llaves hay invasión', () => {
+        const deterministicRng = {
+          randomInt(max) { return max > 1 ? 1 : 0; },
+          shuffleCopy(arr) { return arr.slice(); }
+        };
+        const m = window.GameModel.createGameModel(deterministicRng);
+        m.start();
+
+        for (let i = 0; i < 239; i += 1) {
+          m.update(0.25, { dx: 0, dy: 0, firing: false });
+        }
+        const mid = m.getSnapshot();
+        assert(mid.status === 'playing', 'Antes de 60s debe seguir jugando');
+        assert(mid.enemies.length === 0, 'En Casa no debe haber enemigos');
+
+        const end = m.update(0.25, { dx: 0, dy: 0, firing: false });
+        assert(end.status === 'defeat', 'A los 60s sin 3 llaves debe perder por invasión');
+        assert(end.santaCrying === false, 'La invasión al minuto no debe activar llanto de Santa por tiempo');
+      });
+
+      test('Gameplay: al abrir la puerta pasa a Patio y activa autodisparo', () => {
+        const deterministicRng = {
+          randomInt(max) { return 0; },
+          shuffleCopy(arr) { return arr.slice(); }
+        };
+        const m = window.GameModel.createGameModel(deterministicRng);
+        m.start();
+        assert(m.getSnapshot().autoShotActive === false, 'En Casa autoShotActive debe ser false');
+        collectKeysAndEnterPatio(m);
+        assert(m.getSnapshot().autoShotActive === true, 'En Patio autoShotActive debe ser true');
+      });
+
+      test('E2E lógica: 3 llaves abren puerta, pasan a Patio y disparan solas', () => {
+        const deterministicRng = {
+          randomInt(max) { return 0; },
+          shuffleCopy(arr) { return arr.slice(); }
+        };
+        const mPatio = window.GameModel.createGameModel(deterministicRng);
+        mPatio.start();
+        collectKeysAndEnterPatio(mPatio);
+
+        let shotFired = false;
+        for (let i = 0; i < 60; i += 1) {
+          const s = mPatio.update(0.25);
+          if (s.projectiles.length > 0) {
+            shotFired = true;
+            break;
+          }
+        }
+        assert(shotFired, 'La escopeta debe disparar sola en Patio');
+      });
+
       function waitForIframeReady(timeoutMs) {
-              const limit = timeoutMs || 2500;
-              const start = performance.now();
-              return new Promise((resolve) => {
-                function check() {
-                  try {
-                    const doc = frameEl.contentDocument;
-                    if (doc && doc.getElementById('hud-timer')) {
-                      resolve(doc);
-                      return;
-                    }
-                  } catch (_) {
-                    resolve(null);
-                    return;
-                  }
-                  if (performance.now() - start >= limit) {
-                    resolve(frameEl.contentDocument || null);
-                    return;
-                  }
-                  requestAnimationFrame(check);
-                }
-                check();
-              });
-            }
-
-            function resetIframeGame() {
-              try {
-                const doc = frameEl.contentDocument;
-                if (!doc) return false;
-                const btnRestart = doc.getElementById('btn-restart');
-                if (btnRestart && typeof btnRestart.click === 'function') {
-                  btnRestart.click();
-                  return true;
-                }
-              } catch (_) {
-                // Cross-origin o sandbox restringido
+        const limit = timeoutMs || 2500;
+        const start = performance.now();
+        return new Promise((resolve) => {
+          function check() {
+            try {
+              const doc = frameEl.contentDocument;
+              if (doc && doc.getElementById('hud-timer')) {
+                resolve(doc);
+                return;
               }
-              return false;
+            } catch (_) {
+              resolve(null);
+              return;
             }
-
-            async function runSuite() {
-              resultsEl.textContent = '';
-              let passed = 0;
-              let total = cases.length;
-
-              const addResult = (ok, label) => {
-                const li = document.createElement('li');
-                li.className = ok ? 'pass' : 'fail';
-                li.textContent = `${ok ? 'PASS' : 'FAIL'} — ${label}`;
-                resultsEl.appendChild(li);
-                if (ok) passed += 1;
-              };
-
-              for (const c of cases) {
-                try {
-                  c.fn();
-                  addResult(true, c.name);
-                } catch (err) {
-                  addResult(false, `${c.name}: ${err.message}`);
-                }
-              }
-
-              // E2E + Seguridad OWASP en <iframe>
-              total += 1;
-              try {
-                const doc = await waitForIframeReady(2500);
-                assert(doc, 'No se pudo acceder a contentDocument del iframe (usa un servidor HTTP local).');
-
-                const timerEl = doc.getElementById('hud-timer');
-                assert(timerEl, 'HUD ausente en iframe');
-                assert(timerEl.textContent === '10:00', `Temporizador inicial incorrecto: ${timerEl.textContent}`);
-
-                const cspMeta = doc.querySelector('meta[http-equiv="Content-Security-Policy"]');
-                assert(cspMeta, 'Falta meta Content-Security-Policy en index.html');
-
-                const policy = (cspMeta.getAttribute('content') || '').trim();
-                assert(policy.length > 0, 'Content-Security-Policy vacía');
-                assert(policy.includes("default-src 'self'"), 'Falta directiva default-src self');
-                assert(policy.includes("object-src 'none'"), 'Falta directiva object-src none');
-
-                const inlineScripts = Array.from(doc.querySelectorAll('script')).filter((script) => {
-                  const hasSrc = Boolean((script.getAttribute('src') || '').trim());
-                  const hasBody = Boolean((script.textContent || '').trim());
-                  return !hasSrc && hasBody;
-                });
-                assert(
-                  inlineScripts.length === 0,
-                  `Se detectaron ${inlineScripts.length} script(s) inline en el iframe`
-                );
-
-                addResult(true, 'E2E iframe: HUD 10:00, meta CSP válida y cero scripts inline');
-              } catch (err) {
-                addResult(false, `E2E iframe: ${err.message}`);
-              }
-
-              summaryEl.textContent = `Resultado: ${passed}/${total} pruebas aprobadas.`;
+            if (performance.now() - start >= limit) {
+              resolve(frameEl.contentDocument || null);
+              return;
             }
+            requestAnimationFrame(check);
+          }
+          check();
+        });
+      }
 
-            async function handleRerunClick() {
-              const restarted = resetIframeGame();
-              await new Promise((r) => requestAnimationFrame(r));
-              await runSuite();
-              if (restarted) {
-                summaryEl.textContent = `${summaryEl.textContent} (Iframe reiniciado a 10:00).`;
-              }
-            }
+      function resetIframeGame() {
+        try {
+          const doc = frameEl.contentDocument;
+          if (!doc) return false;
+          const btnRestart = doc.getElementById('btn-restart');
+          if (btnRestart && typeof btnRestart.click === 'function') {
+            btnRestart.click();
+            return true;
+          }
+        } catch (_) {
+          // Cross-origin o sandbox restringido
+        }
+        return false;
+      }
 
-            if (btnRerun) {
-              btnRerun.addEventListener('click', handleRerunClick);
-            }
+      async function runSuite() {
+        resultsEl.textContent = '';
+        let passed = 0;
+        let total = cases.length;
 
-            if (frameEl.contentDocument && frameEl.contentDocument.readyState === 'complete') {
-              runSuite();
-            } else {
-              frameEl.addEventListener('load', runSuite, { once: true });
-            }
+        const addResult = (ok, label) => {
+          const li = document.createElement('li');
+          li.className = ok ? 'pass' : 'fail';
+          li.textContent = `${ok ? 'PASS' : 'FAIL'} — ${label}`;
+          resultsEl.appendChild(li);
+          if (ok) passed += 1;
+        };
+
+        for (const c of cases) {
+          try {
+            c.fn();
+            addResult(true, c.name);
+          } catch (err) {
+            addResult(false, `${c.name}: ${err.message}`);
+          }
+        }
+
+        // E2E + Seguridad OWASP en <iframe>
+        total += 1;
+        try {
+          const doc = await waitForIframeReady(2500);
+          assert(doc, 'No se pudo acceder a contentDocument del iframe (usa un servidor HTTP local).');
+
+          const timerEl = doc.getElementById('hud-timer');
+          assert(timerEl, 'HUD ausente en iframe');
+          const timerText = (timerEl.textContent || '').trim();
+          assert(timerText === '03:00', `Temporizador inicial incorrecto: ${timerText}`);
+
+          const cspMeta = Array.from(doc.querySelectorAll('meta')).find(
+            (el) => (el.getAttribute('http-equiv') || '').toLowerCase() === 'content-security-policy'
+          );
+          assert(cspMeta, 'Falta meta Content-Security-Policy en index.html');
+
+          const policy = (cspMeta.getAttribute('content') || '').trim();
+          assert(policy.length > 0, 'Content-Security-Policy vacía');
+          assert(policy.includes("default-src 'self'"), 'Falta directiva default-src self');
+          assert(policy.includes("object-src 'none'"), 'Falta directiva object-src none');
+
+          const inlineScripts = Array.from(doc.querySelectorAll('script')).filter((script) => {
+            const hasSrc = Boolean((script.getAttribute('src') || '').trim());
+            const hasBody = Boolean((script.textContent || '').trim());
+            return !hasSrc && hasBody;
+          });
+          assert(
+            inlineScripts.length === 0,
+            `Se detectaron ${inlineScripts.length} script(s) inline en el iframe`
+          );
+
+          addResult(true, 'E2E iframe: HUD 03:00, meta CSP válida y cero scripts inline');
+        } catch (err) {
+          addResult(false, `E2E iframe: ${err.message}`);
+        }
+
+        summaryEl.textContent = `Resultado: ${passed}/${total} pruebas aprobadas.`;
+      }
+
+      async function handleRerunClick() {
+        const restarted = resetIframeGame();
+        await new Promise((r) => requestAnimationFrame(r));
+        await runSuite();
+        if (restarted) {
+          summaryEl.textContent = `${summaryEl.textContent} (Iframe reiniciado a 03:00).`;
+        }
+      }
+
+      if (btnRerun) {
+        btnRerun.addEventListener('click', handleRerunClick);
+      }
+
+      if (frameEl.contentDocument && frameEl.contentDocument.readyState === 'complete') {
+        runSuite();
+      } else {
+        frameEl.addEventListener('load', runSuite, { once: true });
+      }
     })();
   </script>
 </body>

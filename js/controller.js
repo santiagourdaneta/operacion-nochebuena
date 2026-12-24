@@ -1,207 +1,273 @@
 (function (global) {
   'use strict';
 
-  const NOOP_AUDIO = Object.freeze({
-    playKeyFound() { return false; },
-    playDoorUnlock() { return false; },
-    playShot() { return false; },
-    playVictory() { return false; },
-    setMuted() {},
-    isMuted() { return true; }
-  });
+  function createGameController(doc, model, view, audio) {
+    const d = doc || document;
+    let rafId = 0;
+    let lastTs = 0;
+    let initialized = false;
 
-  function createGameController(doc, model, view, audioEngine) {
-    const audio = audioEngine && typeof audioEngine.playShot === 'function'
-      ? audioEngine
-      : NOOP_AUDIO;
+    const heldKeys = new Set();
+    let pointerFiring = false;
+    let currentAimAngle = 0;
+    let lastKills = 0;
+    let lastStatus = model.getSnapshot().status;
 
-    const keysPressed = new Set();
-    const touchDirs = { up: false, down: false, left: false, right: false };
-    const pointerBindings = [];
+    const canvas = d.getElementById('game-canvas');
+    const btnStart = d.getElementById('btn-start');
+    const btnRestart = d.getElementById('btn-restart');
+    const btnInteract = d.getElementById('btn-interact');
+    const btnMute = d.getElementById('btn-mute');
+    const dirButtons = Array.from(d.querySelectorAll('[data-dir]'));
 
-    let rafId = null;
-    let lastFrameTime = 0;
-    let prevKeys = 0;
-    let prevDoorUnlocked = false;
-    let prevProjectiles = 0;
-    let prevStatus = 'idle';
-
-    function syncMuteButton() {
-          const btnMute = doc.getElementById('btn-mute');
-          if (!btnMute) return;
-          const muted = typeof audio.isMuted === 'function' ? audio.isMuted() : false;
-          btnMute.textContent = muted ? 'Audio: OFF' : 'Audio: ON';
-          btnMute.setAttribute('aria-pressed', muted ? 'true' : 'false');
-        }
-
-    function onToggleMute() {
-          const current = typeof audio.isMuted === 'function' ? audio.isMuted() : false;
-          audio.setMuted(!current);
-          syncMuteButton();
-        }
-
-    function emitAudioDiff(snap) {
-      if (snap.keysFound > prevKeys) audio.playKeyFound();
-      if (snap.doorUnlocked && !prevDoorUnlocked) audio.playDoorUnlock();
-      if (snap.projectiles.length > prevProjectiles) audio.playShot();
-      if (snap.status === 'won' && prevStatus !== 'won') audio.playVictory();
-
-      prevKeys = snap.keysFound;
-      prevDoorUnlocked = snap.doorUnlocked;
-      prevProjectiles = snap.projectiles.length;
-      prevStatus = snap.status;
-    }
-
-    function syncSnapshot(snap) {
-      emitAudioDiff(snap);
-      view.render(snap);
+    function computeAimFromClient(clientX, clientY) {
+      if (!canvas) return currentAimAngle;
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height) return currentAimAngle;
+      const scaleX = canvas.width / rect.width;
+      const scaleY = canvas.height / rect.height;
+      const px = (clientX - rect.left) * scaleX;
+      const py = (clientY - rect.top) * scaleY;
+      const snap = model.getSnapshot();
+      return Math.atan2(py - snap.player.y, px - snap.player.x);
     }
 
     function recomputeVector() {
       let dx = 0;
       let dy = 0;
-      if (keysPressed.has('ArrowLeft') || keysPressed.has('KeyA') || touchDirs.left) dx -= 1;
-      if (keysPressed.has('ArrowRight') || keysPressed.has('KeyD') || touchDirs.right) dx += 1;
-      if (keysPressed.has('ArrowUp') || keysPressed.has('KeyW') || touchDirs.up) dy -= 1;
-      if (keysPressed.has('ArrowDown') || keysPressed.has('KeyS') || touchDirs.down) dy += 1;
-      model.setMoveVector(dx, dy);
-    }
+      if (heldKeys.has('KeyW') || heldKeys.has('ArrowUp') || heldKeys.has('dir:up')) dy -= 1;
+      if (heldKeys.has('KeyS') || heldKeys.has('ArrowDown') || heldKeys.has('dir:down')) dy += 1;
+      if (heldKeys.has('KeyA') || heldKeys.has('ArrowLeft') || heldKeys.has('dir:left')) dx -= 1;
+      if (heldKeys.has('KeyD') || heldKeys.has('ArrowRight') || heldKeys.has('dir:right')) dx += 1;
 
-    function onInteract() {
-      model.interact();
-      syncSnapshot(model.getSnapshot());
-    }
-
-    function onKeyDown(e) {
-      if (e.code === 'Space' || e.code === 'KeyE') {
-        e.preventDefault();
-        onInteract();
-        return;
+      if (typeof model.setMoveVector === 'function') {
+        model.setMoveVector(dx, dy);
       }
-      keysPressed.add(e.code);
-      recomputeVector();
     }
 
-    function onKeyUp(e) {
-      keysPressed.delete(e.code);
-      recomputeVector();
+    function syncFiringState() {
+      const firing = pointerFiring || heldKeys.has('Space');
+      if (typeof model.setFiring === 'function') {
+        model.setFiring(firing, currentAimAngle);
+      }
     }
 
-    function startGame() {
-      const snap = model.reset();
-      prevKeys = 0;
-      prevDoorUnlocked = false;
-      prevProjectiles = 0;
-      prevStatus = snap.status;
+    function syncMuteButton() {
+      if (!btnMute || !audio) return;
+      const muted = typeof audio.isMuted === 'function' ? Boolean(audio.isMuted()) : false;
+      btnMute.textContent = muted ? 'Audio: OFF' : 'Audio: ON';
+      btnMute.setAttribute('aria-pressed', muted ? 'true' : 'false');
+    }
+
+    function triggerAudioEvents(prevKills, prevStatus, snap) {
+      if (!audio) return;
+      if (snap.kills > prevKills && typeof audio.playShot === 'function') {
+        audio.playShot();
+      }
+      if (prevStatus !== 'victory' && snap.status === 'victory' && typeof audio.playVictory === 'function') {
+        audio.playVictory();
+      }
+      if (prevStatus !== 'defeat' && snap.status === 'defeat' && typeof audio.playDefeat === 'function') {
+        audio.playDefeat();
+      }
+    }
+
+    function handleStart() {
+      heldKeys.clear();
+      pointerFiring = false;
+      lastTs = 0;
+      const snap = model.start();
+      lastKills = snap.kills;
+      lastStatus = snap.status;
+      syncFiringState();
       view.render(snap);
     }
 
-    function loop(now) {
-      if (!lastFrameTime) lastFrameTime = now;
-      const dt = (now - lastFrameTime) / 1000;
-      lastFrameTime = now;
-      const snap = model.update(dt);
-      syncSnapshot(snap);
-      rafId = global.requestAnimationFrame(loop);
+    function handleRestart() {
+      heldKeys.clear();
+      pointerFiring = false;
+      lastTs = 0;
+      const snap = model.reset();
+      lastKills = snap.kills;
+      lastStatus = snap.status;
+      if (typeof model.setMoveVector === 'function') model.setMoveVector(0, 0);
+      if (typeof model.setFiring === 'function') model.setFiring(false, 0);
+      view.render(snap);
     }
 
-    function bindEvents() {
-      doc.addEventListener('keydown', onKeyDown);
-      doc.addEventListener('keyup', onKeyUp);
+    function handleInteract() {
+      const res = model.interact();
+      const snap = res && res.snapshot ? res.snapshot : model.getSnapshot();
+      if (res && res.event === 'key_found' && audio && typeof audio.playKeyFound === 'function') {
+        audio.playKeyFound();
+      } else if (res && res.event === 'door_unlock' && audio && typeof audio.playDoorUnlock === 'function') {
+        audio.playDoorUnlock();
+      }
+      view.render(snap);
+    }
 
-      const btnMute = doc.getElementById('btn-mute');
-            if (btnMute) btnMute.addEventListener('click', onToggleMute);
+    function handleMuteClick() {
+      if (!audio || typeof audio.setMuted !== 'function') return;
+      const current = typeof audio.isMuted === 'function' ? Boolean(audio.isMuted()) : false;
+      audio.setMuted(!current);
+      syncMuteButton();
+    }
 
-      const btnStart = doc.getElementById('btn-start');
-      const btnRestart = doc.getElementById('btn-restart');
-      const btnInteract = doc.getElementById('btn-interact');
+    function handleKeyDown(e) {
+      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
+        e.preventDefault();
+      }
+      if (e.code === 'KeyE') {
+        handleInteract();
+        return;
+      }
+      heldKeys.add(e.code);
+      recomputeVector();
+      syncFiringState();
+    }
 
-      if (btnStart) btnStart.addEventListener('click', startGame);
-      if (btnRestart) btnRestart.addEventListener('click', startGame);
-      if (btnInteract) btnInteract.addEventListener('click', onInteract);
+    function handleKeyUp(e) {
+      heldKeys.delete(e.code);
+      recomputeVector();
+      syncFiringState();
+    }
 
-      const dirButtons = doc.querySelectorAll('[data-dir]');
-      dirButtons.forEach((btn) => {
-        const dir = btn.getAttribute('data-dir');
-        const setDir = (active) => {
-          if (Object.prototype.hasOwnProperty.call(touchDirs, dir)) {
-            touchDirs[dir] = active;
-            recomputeVector();
-          }
-        };
-        const onDown = () => setDir(true);
-        const onUp = () => setDir(false);
+    function handlePointerMove(e) {
+      currentAimAngle = computeAimFromClient(e.clientX, e.clientY);
+      syncFiringState();
+    }
 
-        btn.addEventListener('pointerdown', onDown);
-        btn.addEventListener('pointerup', onUp);
-        btn.addEventListener('pointercancel', onUp);
-        btn.addEventListener('pointerleave', onUp);
+    function handlePointerDown(e) {
+      currentAimAngle = computeAimFromClient(e.clientX, e.clientY);
+      pointerFiring = true;
+      syncFiringState();
+    }
 
-        pointerBindings.push({ btn, onDown, onUp });
-      });
+    function handlePointerUp() {
+      pointerFiring = false;
+      syncFiringState();
+    }
+
+    const dirHandlers = dirButtons.map((btn) => {
+      const dir = btn.getAttribute('data-dir');
+      const key = `dir:${dir}`;
+      const onDown = (e) => {
+        e.preventDefault();
+        heldKeys.add(key);
+        recomputeVector();
+      };
+      const onUp = () => {
+        heldKeys.delete(key);
+        recomputeVector();
+      };
+      return { btn, onDown, onUp };
+    });
+
+    function frame(ts) {
+      if (!initialized) return;
+      if (!lastTs) lastTs = ts;
+      const dt = Math.min(0.25, (ts - lastTs) / 1000);
+      lastTs = ts;
+
+      const currentSnap = model.getSnapshot();
+      if (currentSnap.status === 'playing') {
+        const snap = model.update(dt);
+        triggerAudioEvents(lastKills, lastStatus, snap);
+        lastKills = snap.kills;
+        lastStatus = snap.status;
+        view.render(snap);
+      }
+
+      rafId = global.requestAnimationFrame(frame);
     }
 
     function init() {
-      bindEvents();
-      const snap = model.getSnapshot();
+      if (initialized) return;
+      initialized = true;
+      lastTs = 0;
+
       syncMuteButton();
-      prevKeys = snap.keysFound;
-      prevDoorUnlocked = snap.doorUnlocked;
-      prevProjectiles = snap.projectiles.length;
-      prevStatus = snap.status;
-      view.render(snap);
-      rafId = global.requestAnimationFrame(loop);
+      view.render(model.getSnapshot());
+
+      d.addEventListener('keydown', handleKeyDown);
+      d.addEventListener('keyup', handleKeyUp);
+      d.addEventListener('pointerup', handlePointerUp);
+
+      if (btnStart) btnStart.addEventListener('click', handleStart);
+      if (btnRestart) btnRestart.addEventListener('click', handleRestart);
+      if (btnInteract) btnInteract.addEventListener('click', handleInteract);
+      if (btnMute) btnMute.addEventListener('click', handleMuteClick);
+
+      if (canvas) {
+        canvas.addEventListener('pointermove', handlePointerMove);
+        canvas.addEventListener('pointerdown', handlePointerDown);
+      }
+
+      for (const item of dirHandlers) {
+        item.btn.addEventListener('pointerdown', item.onDown);
+        item.btn.addEventListener('pointerup', item.onUp);
+        item.btn.addEventListener('pointerleave', item.onUp);
+        item.btn.addEventListener('pointercancel', item.onUp);
+      }
+
+      rafId = global.requestAnimationFrame(frame);
     }
 
     function destroy() {
-      if (rafId !== null && typeof global.cancelAnimationFrame === 'function') {
+      initialized = false;
+      if (rafId) {
         global.cancelAnimationFrame(rafId);
-        rafId = null;
+        rafId = 0;
       }
-      doc.removeEventListener('keydown', onKeyDown);
-      doc.removeEventListener('keyup', onKeyUp);
+      lastTs = 0;
+      heldKeys.clear();
+      pointerFiring = false;
 
-      const btnMute = doc.getElementById('btn-mute');
-      if (btnMute) btnMute.removeEventListener('click', onToggleMute);
+      d.removeEventListener('keydown', handleKeyDown);
+      d.removeEventListener('keyup', handleKeyUp);
+      d.removeEventListener('pointerup', handlePointerUp);
 
-      const btnStart = doc.getElementById('btn-start');
-      const btnRestart = doc.getElementById('btn-restart');
-      const btnInteract = doc.getElementById('btn-interact');
+      if (btnStart) btnStart.removeEventListener('click', handleStart);
+      if (btnRestart) btnRestart.removeEventListener('click', handleRestart);
+      if (btnInteract) btnInteract.removeEventListener('click', handleInteract);
+      if (btnMute) btnMute.removeEventListener('click', handleMuteClick);
 
-      if (btnStart) btnStart.removeEventListener('click', startGame);
-      if (btnRestart) btnRestart.removeEventListener('click', startGame);
-      if (btnInteract) btnInteract.removeEventListener('click', onInteract);
+      if (canvas) {
+        canvas.removeEventListener('pointermove', handlePointerMove);
+        canvas.removeEventListener('pointerdown', handlePointerDown);
+      }
 
-      while (pointerBindings.length > 0) {
-        const b = pointerBindings.pop();
-        b.btn.removeEventListener('pointerdown', b.onDown);
-        b.btn.removeEventListener('pointerup', b.onUp);
-        b.btn.removeEventListener('pointercancel', b.onUp);
-        b.btn.removeEventListener('pointerleave', b.onUp);
+      for (const item of dirHandlers) {
+        item.btn.removeEventListener('pointerdown', item.onDown);
+        item.btn.removeEventListener('pointerup', item.onUp);
+        item.btn.removeEventListener('pointerleave', item.onUp);
+        item.btn.removeEventListener('pointercancel', item.onUp);
       }
     }
 
-    return Object.freeze({ init, destroy, startGame });
+    return { init, destroy };
   }
 
   global.GameController = Object.freeze({ createGameController });
 
-  if (global.document && global.GameModel && global.GameView) {
-    const startWhenReady = () => {
-      const model = global.GameModel.createGameModel(global.CryptoRng);
-      const view = global.GameView.createGameView(global.document);
-      const audio = global.GameAudio
+  if (typeof document !== 'undefined' && document.getElementById('game-canvas')) {
+    const boot = () => {
+      if (global.__operacionNochebuenaCtrl) return;
+      if (!global.GameModel || !global.GameView || !global.CryptoRng) return;
+      const audioEngine = global.GameAudio && typeof global.GameAudio.createAudioEngine === 'function'
         ? global.GameAudio.createAudioEngine()
-        : NOOP_AUDIO;
-      const controller = createGameController(global.document, model, view, audio);
-      controller.init();
-      global.__gameApp = { model, view, controller, audio };
+        : null;
+      const model = global.GameModel.createGameModel(global.CryptoRng);
+      const view = global.GameView.createGameView(document);
+      const ctrl = createGameController(document, model, view, audioEngine);
+      global.__operacionNochebuenaCtrl = ctrl;
+      ctrl.init();
     };
 
-    if (global.document.readyState === 'loading') {
-      global.document.addEventListener('DOMContentLoaded', startWhenReady, { once: true });
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', boot, { once: true });
     } else {
-      startWhenReady();
+      boot();
     }
   }
-})(window);
+})(typeof window !== 'undefined' ? window : globalThis);
