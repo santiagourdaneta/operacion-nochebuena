@@ -8,6 +8,37 @@
     return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
   }
 
+  function drawPatioClocks(ctx, clocks) {
+    if (!Array.isArray(clocks)) return;
+    for (const clock of clocks) {
+      if (!clock.active) continue;
+
+      ctx.save();
+      ctx.translate(clock.x, clock.y);
+
+      // Aro y esfera
+      ctx.beginPath();
+      ctx.arc(0, 0, 16, 0, Math.PI * 2);
+      ctx.fillStyle = '#fff8e7';
+      ctx.fill();
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = '#c62828';
+      ctx.stroke();
+
+      // Manecillas
+      ctx.strokeStyle = '#1b1b1b';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(0, -10);
+      ctx.moveTo(0, 0);
+      ctx.lineTo(7, 2);
+      ctx.stroke();
+
+      ctx.restore();
+    }
+  }
+
   function drawHumanPlayer(ctx, p, timeSec, tripleShotActive) {
     const bob = Math.sin(timeSec * 10) * (p.moving ? 2.2 : 0.4);
     const stride = p.moving ? Math.sin(timeSec * 12) * 5 : 0;
@@ -191,6 +222,7 @@
     const keysEl = d.getElementById('hud-keys');
     const killsEl = d.getElementById('hud-kills');
     const hpEl = d.getElementById('hud-hp');
+    const hudJamBadge = d.getElementById('hud-jam-badge');
     const statusEl = d.getElementById('status-log');
     const overlayEl = d.getElementById('overlay-panel');
     const overlayTitleEl = d.getElementById('overlay-title');
@@ -206,6 +238,11 @@
       if (keysEl) keysEl.textContent = `${snapshot.keysFound}/${snapshot.targetKeys}`;
       if (killsEl) killsEl.textContent = `${snapshot.kills}/${snapshot.targetKills}`;
       if (hpEl) hpEl.textContent = String(Math.round(snapshot.player.hp));
+      if (hudJamBadge) {
+        const jammed = Boolean(snapshot.shotJammed);
+        hudJamBadge.hidden = !jammed;
+        hudJamBadge.textContent = jammed ? 'ESCOPETA ATASCADA' : '';
+      }
       if (statusEl) statusEl.textContent = snapshot.lastMessage || '';
 
       if (overlayEl) {
@@ -241,6 +278,8 @@
         // Puerta de salida
         ctx.fillStyle = snapshot.doorOpen ? '#22c55e' : '#ef4444';
         ctx.fillRect(742, 224, 28, 72);
+      } else if (snapshot.phase === 'Patio') {
+        drawPatioClocks(ctx, snapshot.clocks);
       }
 
       // Enemigos
@@ -259,6 +298,18 @@
       // Jugador humano
       if (snapshot.player) {
         drawHumanPlayer(ctx, snapshot.player, snapshot.elapsed || 0, snapshot.tripleShotActive);
+      }
+
+      // Aviso discreto en canvas cuando la escopeta está atascada
+      if (snapshot.phase === 'Patio' && snapshot.shotJammed) {
+        ctx.save();
+        ctx.fillStyle = 'rgba(185, 28, 28, 0.9)';
+        ctx.fillRect(w / 2 - 110, 12, 220, 28);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '700 13px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('ESCOPETA ATASCADA', w / 2, 31);
+        ctx.restore();
       }
 
       // Pantalla especial de Santa llorando por agotarse el tiempo

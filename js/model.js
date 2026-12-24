@@ -15,7 +15,10 @@
     maxActiveEnemies: 32,
     playerSpeed: 190,
     bulletSpeed: 460,
-    spawnInterval: 0.72
+    spawnInterval: 0.72,
+    clockPenaltySeconds: 35,
+    shotJamInterval: 5,
+    shotJamDuration: 1.8
   };
 
   function createDefaultSpots() {
@@ -76,11 +79,43 @@
         shootCooldown: 0,
         invulnTimer: 0
       },
+      clocks: [],
+      shotJamCycleTimer: 0,
+      shotJamTimer: 0,
       enemies: [],
       projectiles: [],
       spawnTimer: 0,
       elapsed: 0
     };
+
+    function spawnPatioClocks() {
+      const candidates = [
+        { x: 260, y: 130 },
+        { x: 540, y: 130 },
+        { x: 400, y: 260 },
+        { x: 260, y: 390 },
+        { x: 540, y: 390 }
+      ];
+      const count = 3;
+      const picked = safeRng.shuffleCopy(candidates).slice(0, count);
+      state.clocks = picked.map((pos, idx) => ({
+        id: `clock-${idx + 1}`,
+        x: pos.x,
+        y: pos.y,
+        active: true
+      }));
+    }
+
+    function consumeClock(clock, source) {
+      if (!clock || !clock.active || state.status !== 'playing') return false;
+      clock.active = false;
+      state.remainingSeconds = Math.max(0, state.remainingSeconds - config.clockPenaltySeconds);
+      state.lastMessage = `¡Reloj activado (${source})! -${config.clockPenaltySeconds}s.`;
+      if (state.remainingSeconds <= 0) {
+        triggerTimeoutDefeat();
+      }
+      return true;
+    }
 
     function syncTripleShot() {
       const threshold = Math.ceil(state.targetKills * 0.5);
@@ -137,6 +172,9 @@
         shootCooldown: 0,
         invulnTimer: 0
       };
+      state.clocks = [];
+      state.shotJamCycleTimer = 0;
+      state.shotJamTimer = 0;
       state.enemies = [];
       state.projectiles = [];
       state.spawnTimer = 0;
@@ -222,8 +260,11 @@
             state.doorOpen = true;
             state.phase = 'Patio';
             state.autoShotActive = true;
+            state.shotJamCycleTimer = 0;
+            state.shotJamTimer = 0;
             state.player.x = 90;
             state.player.y = 260;
+            spawnPatioClocks();
             state.lastMessage = '¡En la calle! Escopeta en autodisparo contra zombis y vampiros.';
             return { event: 'door_unlock', snapshot: getSnapshot() };
           }
@@ -236,7 +277,11 @@
     }
 
     function fireWeapon(angle) {
-      if (state.status !== 'playing' || state.player.shootCooldown > 0) {
+      if (
+        state.status !== 'playing' ||
+        state.player.shootCooldown > 0 ||
+        state.shotJamTimer > 0
+      ) {
         return false;
       }
       const aim =
@@ -359,13 +404,24 @@
         b.x += b.vx * dt;
         b.y += b.vy * dt;
         b.ttl -= dt;
-        if (
-          b.ttl <= 0 ||
-          b.x < 0 ||
-          b.x > config.worldWidth ||
-          b.y < 0 ||
-          b.y > config.worldHeight
-        ) {
+
+        let hitClock = false;
+        if (state.phase === 'Patio') {
+          for (const clock of state.clocks) {
+            if (!clock.active) continue;
+            if (Math.hypot(clock.x - b.x, clock.y - b.y) <= 22) {
+              state.projectiles.splice(i, 1);
+              hitClock = true;
+              if (consumeClock(clock, 'disparo')) {
+                return getSnapshot();
+              }
+              break;
+            }
+          }
+        }
+        if (hitClock) continue;
+
+        if (b.ttl <= 0 || b.x < 0 || b.x > config.worldWidth || b.y < 0 || b.y > config.worldHeight) {
           state.projectiles.splice(i, 1);
         }
       }
@@ -376,6 +432,24 @@
         if (state.spawnTimer >= interval) {
           state.spawnTimer = 0;
           spawnEnemy();
+        }
+      }
+
+      if (state.phase === 'Patio') {
+        state.shotJamCycleTimer += dt;
+        if (state.shotJamTimer > 0) {
+          state.shotJamTimer = Math.max(0, state.shotJamTimer - dt);
+        } else if (state.shotJamCycleTimer >= config.shotJamInterval) {
+          state.shotJamCycleTimer = 0;
+          state.shotJamTimer = config.shotJamDuration;
+          state.lastMessage = '¡Escopeta encasquillada! Reintentando...';
+        }
+
+        for (const clock of state.clocks) {
+          if (!clock.active) continue;
+          if (Math.hypot(clock.x - state.player.x, clock.y - state.player.y) <= 26) {
+            if (consumeClock(clock, 'contacto')) return getSnapshot();
+          }
         }
       }
 
@@ -453,6 +527,9 @@
         lastMessage: state.lastMessage,
         spots: state.spots.map((s) => ({ ...s })),
         player: { ...state.player },
+        clocks: state.clocks.map((c) => ({ ...c })),
+        shotJamTimer: state.shotJamTimer,
+        shotJammed: state.shotJamTimer > 0,
         enemies: state.enemies.map((e) => ({ ...e })),
         projectiles: state.projectiles.map((b) => ({ ...b })),
         elapsed: state.elapsed
