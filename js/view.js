@@ -39,6 +39,83 @@
     }
   }
 
+  function drawSantaSleighVictory(ctx, width, height, timeSec) {
+    const travelX = ((timeSec * 140) % (width + 340)) - 170;
+    const baseY = height * 0.42 + Math.sin(timeSec * 4) * 10;
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(7, 19, 38, 0.82)';
+    ctx.fillRect(0, 0, width, height);
+
+    // Renos al frente
+    for (let i = 0; i < 2; i += 1) {
+      const rx = travelX + 155 + i * 56;
+      const ry = baseY + 6 + Math.sin(timeSec * 11 + i) * 5;
+      ctx.fillStyle = '#92400e';
+      ctx.fillRect(rx - 14, ry - 6, 28, 12);
+      ctx.beginPath();
+      ctx.arc(rx + 15, ry - 8, 6, 0, Math.PI * 2);
+      ctx.fill();
+      if (i === 1) {
+        ctx.fillStyle = '#ef4444'; // Rodolfo
+        ctx.beginPath();
+        ctx.arc(rx + 22, ry - 8, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.strokeStyle = '#fef3c7';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(rx + 15, ry - 14);
+      ctx.lineTo(rx + 10, ry - 24);
+      ctx.moveTo(rx + 15, ry - 14);
+      ctx.lineTo(rx + 22, ry - 23);
+      ctx.stroke();
+    }
+
+    // Riendas
+    ctx.strokeStyle = '#fde68a';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(travelX + 68, baseY - 2);
+    ctx.lineTo(travelX + 210, baseY - 4);
+    ctx.stroke();
+
+    // Carroza / trineo de Santa
+    ctx.fillStyle = '#b91c1c';
+    ctx.beginPath();
+    ctx.roundRect(travelX - 24, baseY - 16, 96, 34, 10);
+    ctx.fill();
+    ctx.strokeStyle = '#facc15';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // Patines
+    ctx.strokeStyle = '#e2e8f0';
+    ctx.beginPath();
+    ctx.moveTo(travelX - 32, baseY + 24);
+    ctx.lineTo(travelX + 82, baseY + 24);
+    ctx.stroke();
+
+    // Santa en el trineo
+    ctx.fillStyle = '#f1c27d';
+    ctx.beginPath();
+    ctx.arc(travelX + 24, baseY - 26, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#dc2626';
+    ctx.beginPath();
+    ctx.moveTo(travelX + 12, baseY - 31);
+    ctx.lineTo(travelX + 36, baseY - 31);
+    ctx.lineTo(travelX + 26, baseY - 48);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#fef08a';
+    ctx.font = '700 22px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('¡Nochebuena salvada! Santa llegó en su carroza', width / 2, height - 48);
+    ctx.restore();
+  }
+
   function drawHumanPlayer(ctx, p, timeSec, tripleShotActive) {
     const bob = Math.sin(timeSec * 10) * (p.moving ? 2.2 : 0.4);
     const stride = p.moving ? Math.sin(timeSec * 12) * 5 : 0;
@@ -222,7 +299,7 @@
     const keysEl = d.getElementById('hud-keys');
     const killsEl = d.getElementById('hud-kills');
     const hpEl = d.getElementById('hud-hp');
-    const hudJamBadge = d.getElementById('hud-jam-badge');
+    const hudAlertBadge = d.getElementById('hud-alert-badge');
     const statusEl = d.getElementById('status-log');
     const overlayEl = d.getElementById('overlay-panel');
     const overlayTitleEl = d.getElementById('overlay-title');
@@ -233,25 +310,31 @@
     function render(snapshot) {
       if (!snapshot) return;
 
+      const jammed = snapshot.phase === 'Patio' && Boolean(snapshot.shotJammed);
+      const badgeText = jammed ? 'ESCOPETA ATASCADA' : snapshot.alertBadge || '';
+
+      if (hudAlertBadge) {
+        hudAlertBadge.hidden = !badgeText;
+        hudAlertBadge.textContent = badgeText;
+      }
+
       if (timerEl) timerEl.textContent = formatTimer(snapshot.remainingSeconds);
       if (phaseEl) phaseEl.textContent = snapshot.phase;
       if (keysEl) keysEl.textContent = `${snapshot.keysFound}/${snapshot.targetKeys}`;
       if (killsEl) killsEl.textContent = `${snapshot.kills}/${snapshot.targetKills}`;
       if (hpEl) hpEl.textContent = String(Math.round(snapshot.player.hp));
-      if (hudJamBadge) {
-        const jammed = Boolean(snapshot.shotJammed);
-        hudJamBadge.hidden = !jammed;
-        hudJamBadge.textContent = jammed ? 'ESCOPETA ATASCADA' : '';
-      }
+
       if (statusEl) statusEl.textContent = snapshot.lastMessage || '';
 
       if (overlayEl) {
-        const showOverlay = snapshot.status !== 'playing';
+        const showOverlay =
+          snapshot.status === 'idle' ||
+          snapshot.status === 'defeat' ||
+          (snapshot.status === 'victory' && Boolean(snapshot.victoryOverlayReady));
         overlayEl.classList.toggle('hidden', !showOverlay);
         if (overlayTitleEl) overlayTitleEl.textContent = snapshot.overlayTitle || '';
         if (overlayMsgEl) overlayMsgEl.textContent = snapshot.overlayMessage || '';
       }
-
       if (!ctx || !canvas) return;
 
       const w = canvas.width;
@@ -262,8 +345,30 @@
       ctx.fillStyle = snapshot.phase === 'Patio' ? '#0b1d26' : '#1b1424';
       ctx.fillRect(0, 0, w, h);
 
-      // Puntos de búsqueda en casa
+      const doorReady = snapshot.keysFound >= snapshot.targetKeys;
+      const blinkOn = doorReady ? Math.floor((snapshot.elapsed || 0) * 8) % 2 === 0 : true;
+      if (snapshot.doorOpen) {
+        ctx.fillStyle = '#22c55e';
+      } else if (doorReady) {
+        ctx.fillStyle = blinkOn ? '#facc15' : '#ef4444';
+      } else {
+        ctx.fillStyle = '#ef4444';
+      }
+      ctx.fillRect(742, 224, 28, 72);
+
+      // Puntos de búsqueda y puerta de salida en casa
+      // Puntos de búsqueda y puerta de salida en casa
       if (snapshot.phase === 'Casa') {
+        const casaLeft = Math.max(0, Math.ceil(snapshot.homeBreachRemainingSeconds ?? 60));
+        ctx.save();
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+        ctx.fillRect(12, 12, 275, 28);
+        ctx.fillStyle = casaLeft <= 15 ? '#f87171' : '#fbbf24';
+        ctx.font = '700 13px system-ui, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(`Casa: ${casaLeft}s para 3 llaves y salir`, 20, 31);
+        ctx.restore();
+
         for (const spot of snapshot.spots || []) {
           ctx.fillStyle = spot.searched ? '#334155' : '#f59e0b';
           ctx.beginPath();
@@ -275,11 +380,30 @@
           ctx.fillText(spot.label, spot.x, spot.y - 16);
         }
 
-        // Puerta de salida
-        ctx.fillStyle = snapshot.doorOpen ? '#22c55e' : '#ef4444';
+        const doorReady = snapshot.keysFound >= snapshot.targetKeys;
+        const blinkOn = doorReady ? Math.floor((snapshot.elapsed || 0) * 8) % 2 === 0 : true;
+        if (snapshot.doorOpen) {
+          ctx.fillStyle = '#22c55e';
+        } else if (doorReady) {
+          ctx.fillStyle = blinkOn ? '#facc15' : '#ef4444';
+        } else {
+          ctx.fillStyle = '#ef4444';
+        }
         ctx.fillRect(742, 224, 28, 72);
       } else if (snapshot.phase === 'Patio') {
         drawPatioClocks(ctx, snapshot.clocks);
+      }
+
+      if (badgeText) {
+        ctx.save();
+        const boxW = Math.min(w - 24, Math.max(220, badgeText.length * 8.5 + 32));
+        ctx.fillStyle = 'rgba(30, 64, 175, 0.94)';
+        ctx.fillRect(w / 2 - boxW / 2, 46, boxW, 30);
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '700 12px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(badgeText, w / 2, 65);
+        ctx.restore();
       }
 
       // Enemigos
@@ -300,20 +424,9 @@
         drawHumanPlayer(ctx, snapshot.player, snapshot.elapsed || 0, snapshot.tripleShotActive);
       }
 
-      // Aviso discreto en canvas cuando la escopeta está atascada
-      if (snapshot.phase === 'Patio' && snapshot.shotJammed) {
-        ctx.save();
-        ctx.fillStyle = 'rgba(185, 28, 28, 0.9)';
-        ctx.fillRect(w / 2 - 110, 12, 220, 28);
-        ctx.fillStyle = '#ffffff';
-        ctx.font = '700 13px system-ui, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('ESCOPETA ATASCADA', w / 2, 31);
-        ctx.restore();
-      }
-
-      // Pantalla especial de Santa llorando por agotarse el tiempo
-      if (snapshot.status === 'defeat' && snapshot.santaCrying) {
+      if (snapshot.status === 'victory') {
+        drawSantaSleighVictory(ctx, w, h, snapshot.elapsed || 0);
+      } else if (snapshot.status === 'defeat' && snapshot.santaCrying) {
         drawCryingSantaBanner(ctx, w, h, snapshot.elapsed || 0);
       }
     }

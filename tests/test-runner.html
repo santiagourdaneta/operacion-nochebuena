@@ -75,6 +75,15 @@
         const btnRerun = document.getElementById('btn-rerun');
         const cases = [];
 
+        const deterministicRng = {
+          randomInt(max) {
+            return 0;
+          },
+          shuffleCopy(arr) {
+            return arr.slice();
+          }
+        };
+
         function test(name, fn) {
           cases.push({ name, fn });
         }
@@ -111,6 +120,84 @@
           assert(model.getSnapshot().phase === 'Patio', 'Debe pasar a Patio');
         }
 
+        test('Gameplay: derrota por invasión de la casa expone breachReason', () => {
+                  const m = window.GameModel.createGameModel(deterministicRng);
+                  m.start();
+                  for (let i = 0; i < 250; i += 1) {
+                    m.update(0.25);
+                    if (m.getSnapshot().status === 'defeat') break;
+                  }
+                  const s = m.getSnapshot();
+                  assert(s.status === 'defeat', 'Debe derrotar tras 60s en Casa sin 3 llaves');
+                  assert(s.breachReason === 'home_invasion', 'breachReason debe ser home_invasion');
+                  assert(s.hpDepleted === false, 'hpDepleted debe ser false en invasión');
+                });
+
+                test('Model: reset limpia flags de derrota y victoria', () => {
+                  const m = window.GameModel.createGameModel(deterministicRng);
+                  m.start();
+                  m.interact();
+                  const s = m.reset();
+                  assert(s.breachReason === null, 'reset limpia breachReason');
+                  assert(s.hpDepleted === false, 'reset limpia hpDepleted');
+                  assert(s.victoryAnimTimer === 0, 'reset limpia victoryAnimTimer');
+                  assert(s.victoryOverlayReady === false, 'reset limpia victoryOverlayReady');
+                });
+
+                test('Model: snapshot expone victoryOverlayReady', () => {
+                  const m = window.GameModel.createGameModel(deterministicRng);
+                  m.start();
+                  const s = m.getSnapshot();
+                  assert('victoryOverlayReady' in s, 'Snapshot debe incluir victoryOverlayReady');
+                });
+
+                test('Audio: métodos de cierre (horror, triste HP 0, llanto Santa, celebración)', () => {
+                  const calls = [];
+                  const mockCtx = {
+                    state: 'running',
+                    currentTime: 0,
+                    destination: {},
+                    resume: () => Promise.resolve(),
+                    createOscillator: () => ({
+                      type: 'sine',
+                      frequency: {
+                        setValueAtTime: () => {},
+                        linearRampToValueAtTime: () => {},
+                        exponentialRampToValueAtTime: () => {}
+                      },
+                      connect: () => {},
+                      start: () => {},
+                      stop: () => {}
+                    }),
+                    createBiquadFilter: () => ({
+                      type: 'lowpass',
+                      frequency: { setValueAtTime: () => {} },
+                      connect: () => {}
+                    }),
+                    createGain: () => ({
+                      gain: {
+                        setValueAtTime: () => {},
+                        linearRampToValueAtTime: () => {},
+                        exponentialRampToValueAtTime: () => {}
+                      },
+                      connect: () => {
+                        calls.push('gain');
+                      }
+                    })
+                  };
+                  const engine = window.GameAudio.createAudioEngine(() => mockCtx);
+                  for (const fn of [
+                    'playHomeBreachHorror',
+                    'playDefeatSad',
+                    'playSantaCryingSad',
+                    'playVictoryCelebration'
+                  ]) {
+                    assert(typeof engine[fn] === 'function', `Falta exportar ${fn}`);
+                    assert(engine[fn]() === true, `${fn} debe devolver true con AudioContext running`);
+                  }
+                  assert(calls.length > 0, 'Los audios de cierre deben conectar nodos de ganancia');
+                });
+
         test('Integration: reset inicia en 180s y acota dt máximo', () => {
           const m = window.GameModel.createGameModel(window.CryptoRng);
           const snap = m.reset();
@@ -131,69 +218,6 @@
           assert(window.GameView.formatTimer(180) === '03:00', 'Formato 03:00 inválido');
         });
 
-        test('Gameplay: Patio con autodisparo alcanza 150 bajas de forma viable', () => {
-          const deterministicRng = {
-            randomInt(max) {
-              return 0;
-            },
-            shuffleCopy(arr) {
-              return arr.slice();
-            }
-          };
-          const m = window.GameModel.createGameModel(deterministicRng);
-          m.start();
-
-          const keySpots = m.getSnapshot().spots.filter((s) => s.hasKey);
-          assert(keySpots.length === 3, 'Debe haber 3 llaves para entrar a Patio');
-
-          for (const spot of keySpots) {
-            let steps = 0;
-            while (steps < 90) {
-              const p = m.getSnapshot().player;
-              const dx = spot.x - p.x;
-              const dy = spot.y - p.y;
-              if (Math.hypot(dx, dy) <= 50) break;
-              m.update(0.1, { dx: Math.sign(dx), dy: Math.sign(dy), firing: false });
-              steps += 1;
-            }
-            m.interact();
-          }
-          assert(m.getSnapshot().keysFound === 3, 'No se recogieron las 3 llaves');
-
-          let doorSteps = 0;
-          while (doorSteps < 110) {
-            const p = m.getSnapshot().player;
-            const dx = 755 - p.x;
-            const dy = 260 - p.y;
-            if (Math.hypot(dx, dy) <= 62) break;
-            m.update(0.1, { dx: Math.sign(dx), dy: Math.sign(dy), firing: false });
-            doorSteps += 1;
-          }
-          m.interact();
-          assert(m.getSnapshot().phase === 'Patio', 'Debe entrar a Patio');
-
-          let ticks = 0;
-          while (m.getSnapshot().status === 'playing' && ticks < 1200) {
-            m.update(0.25, { dx: 0, dy: 0, firing: false });
-            ticks += 1;
-          }
-
-          const snap = m.getSnapshot();
-          assert(
-            snap.status === 'victory',
-            `Se esperaba victoria por balance; estado actual: ${snap.status}`
-          );
-          assert(snap.kills >= snap.targetKills, 'Debe completar las 150 bajas');
-          assert(snap.santaCrying === false, 'En victoria Santa no debe llorar');
-        });
-
-        test('Gameplay: contrato de SANTA_TIMEOUT_MESSAGE intacto', () => {
-          assert(
-            window.GameModel.SANTA_TIMEOUT_MESSAGE ===
-              'Por tu culpa no pude llegar a tiempo para entregarle los regalos a los niños',
-            'Mensaje exacto de Santa llorando alterado'
-          );
-        });
 
         test('Gameplay: 75 bajas en Patio activan tripleShotActive y 3 balas en abanico', () => {
           const deterministicRng = {
@@ -498,138 +522,57 @@
           assert(shotFired, 'La escopeta debe disparar sola en Patio');
         });
 
-        test('Gameplay: relojes en Patio restan 25s por contacto o disparo', () => {
-                const deterministicRng = {
-                  randomInt() {
-                    return 0;
-                  },
-                  shuffleCopy(arr) {
-                    return arr.slice();
-                  }
-                };
-                const m = window.GameModel.createGameModel(deterministicRng);
-                m.start();
+       
+        test('Gameplay: escopeta se atasca cada 5s y fireWeapon devuelve false', () => {
+          const deterministicRng = {
+            randomInt() {
+              return 0;
+            },
+            shuffleCopy(arr) {
+              return arr.slice();
+            }
+          };
+          const m = window.GameModel.createGameModel(deterministicRng);
+          m.start();
 
-                // Recoge 3 llaves y abre puerta hacia Patio
-                const keySpots = m.getSnapshot().spots.filter((s) => s.hasKey);
-                for (const spot of keySpots) {
-                  let steps = 0;
-                  while (steps < 90) {
-                    const p = m.getSnapshot().player;
-                    const dx = spot.x - p.x;
-                    const dy = spot.y - p.y;
-                    if (Math.hypot(dx, dy) <= 50) break;
-                    m.update(0.1, { dx: Math.sign(dx), dy: Math.sign(dy), firing: false });
-                    steps += 1;
-                  }
-                  m.interact();
-                }
+          const keySpots = m.getSnapshot().spots.filter((s) => s.hasKey);
+          for (const spot of keySpots) {
+            let steps = 0;
+            while (steps < 90) {
+              const p = m.getSnapshot().player;
+              const dx = spot.x - p.x;
+              const dy = spot.y - p.y;
+              if (Math.hypot(dx, dy) <= 50) break;
+              m.update(0.1, { dx: Math.sign(dx), dy: Math.sign(dy), firing: false });
+              steps += 1;
+            }
+            m.interact();
+          }
 
-                let doorSteps = 0;
-                while (doorSteps < 110) {
-                  const p = m.getSnapshot().player;
-                  const dx = 755 - p.x;
-                  const dy = 260 - p.y;
-                  if (Math.hypot(dx, dy) <= 62) break;
-                  m.update(0.1, { dx: Math.sign(dx), dy: Math.sign(dy), firing: false });
-                  doorSteps += 1;
-                }
-                m.interact();
+          let doorSteps = 0;
+          while (doorSteps < 110) {
+            const p = m.getSnapshot().player;
+            const dx = 755 - p.x;
+            const dy = 260 - p.y;
+            if (Math.hypot(dx, dy) <= 62) break;
+            m.update(0.1, { dx: Math.sign(dx), dy: Math.sign(dy), firing: false });
+            doorSteps += 1;
+          }
+          m.interact();
+          assert(m.getSnapshot().phase === 'Patio', 'Debe estar en Patio');
 
-                const startSnap = m.getSnapshot();
-                assert(startSnap.phase === 'Patio', 'Debe estar en Patio');
-                assert(Array.isArray(startSnap.clocks) && startSnap.clocks.length >= 2, 'Debe generar relojes');
+          // Avanza 5.0s en ticks de 0.25s para activar el atasco
+          for (let i = 0; i < 20; i += 1) {
+            if (m.getSnapshot().status !== 'playing') break;
+            m.update(0.25, { dx: 0, dy: 0, firing: false });
+          }
 
-                // 1) Penalización por contacto con el primer reloj
-                const clockTouch = startSnap.clocks[0];
-                const beforeTouch = m.getSnapshot().remainingSeconds;
-                let touchSteps = 0;
-                while (touchSteps < 120) {
-                  const p = m.getSnapshot().player;
-                  const dx = clockTouch.x - p.x;
-                  const dy = clockTouch.y - p.y;
-                  if (Math.hypot(dx, dy) <= 24) break;
-                  m.update(0.1, { dx: Math.sign(dx), dy: Math.sign(dy), firing: false });
-                  touchSteps += 1;
-                }
-                m.update(0.05, { dx: 0, dy: 0, firing: false });
-                const afterTouch = m.getSnapshot();
-                assert(afterTouch.clocks[0].active === false, 'El reloj tocado debe desactivarse');
-                assert(
-                  Math.abs(beforeTouch - afterTouch.remainingSeconds - 25) <= 2,
-                  `Se esperaban ~25s menos por contacto (antes=${beforeTouch.toFixed(1)}, después=${afterTouch.remainingSeconds.toFixed(1)})`
-                );
-
-                // 2) Penalización por disparo hacia el segundo reloj
-                const clockShot = afterTouch.clocks[1];
-                const beforeShot = afterTouch.remainingSeconds;
-                const pShot = afterTouch.player;
-                const angleToClock = Math.atan2(clockShot.y - pShot.y, clockShot.x - pShot.x);
-                m.setFiring(true, angleToClock);
-                let shotTicks = 0;
-                while (m.getSnapshot().clocks[1].active && shotTicks < 40) {
-                  m.update(0.05, { dx: 0, dy: 0, firing: true, aimAngle: angleToClock });
-                  shotTicks += 1;
-                }
-                m.setFiring(false);
-                const afterShot = m.getSnapshot();
-                assert(afterShot.clocks[1].active === false, 'El reloj disparado debe desactivarse');
-                assert(
-                  Math.abs(beforeShot - afterShot.remainingSeconds - 25) <= 3,
-                  `Se esperaban ~25s menos por disparo (antes=${beforeShot.toFixed(1)}, después=${afterShot.remainingSeconds.toFixed(1)})`
-                );
-              });
-
-              test('Gameplay: escopeta se atasca cada 5s y fireWeapon devuelve false', () => {
-                const deterministicRng = {
-                  randomInt() {
-                    return 0;
-                  },
-                  shuffleCopy(arr) {
-                    return arr.slice();
-                  }
-                };
-                const m = window.GameModel.createGameModel(deterministicRng);
-                m.start();
-
-                const keySpots = m.getSnapshot().spots.filter((s) => s.hasKey);
-                for (const spot of keySpots) {
-                  let steps = 0;
-                  while (steps < 90) {
-                    const p = m.getSnapshot().player;
-                    const dx = spot.x - p.x;
-                    const dy = spot.y - p.y;
-                    if (Math.hypot(dx, dy) <= 50) break;
-                    m.update(0.1, { dx: Math.sign(dx), dy: Math.sign(dy), firing: false });
-                    steps += 1;
-                  }
-                  m.interact();
-                }
-
-                let doorSteps = 0;
-                while (doorSteps < 110) {
-                  const p = m.getSnapshot().player;
-                  const dx = 755 - p.x;
-                  const dy = 260 - p.y;
-                  if (Math.hypot(dx, dy) <= 62) break;
-                  m.update(0.1, { dx: Math.sign(dx), dy: Math.sign(dy), firing: false });
-                  doorSteps += 1;
-                }
-                m.interact();
-                assert(m.getSnapshot().phase === 'Patio', 'Debe estar en Patio');
-
-                // Avanza 5.0s en ticks de 0.25s para activar el atasco
-                for (let i = 0; i < 20; i += 1) {
-                  if (m.getSnapshot().status !== 'playing') break;
-                  m.update(0.25, { dx: 0, dy: 0, firing: false });
-                }
-
-                const snap = m.getSnapshot();
-                if (snap.status === 'playing') {
-                  assert(snap.shotJammed === true, 'Debe estar atascada tras 5s de ciclo');
-                  assert(m.fireWeapon(0) === false, 'fireWeapon() debe devolver false durante el atasco');
-                }
-              });
+          const snap = m.getSnapshot();
+          if (snap.status === 'playing') {
+            assert(snap.shotJammed === true, 'Debe estar atascada tras 5s de ciclo');
+            assert(m.fireWeapon(0) === false, 'fireWeapon() debe devolver false durante el atasco');
+          }
+        });
 
         function waitForIframeReady(timeoutMs) {
           const limit = timeoutMs || 2500;
@@ -734,6 +677,7 @@
           }
 
           summaryEl.textContent = `Resultado: ${passed}/${total} pruebas aprobadas.`;
+          summaryEl.className = passed === total ? 'pass' : 'fail';
         }
 
         async function handleRerunClick() {

@@ -2,7 +2,7 @@
   'use strict';
 
   const SANTA_TIMEOUT_MESSAGE =
-    'Por tu culpa no pude llegar a tiempo para entregarle los regalos a los niños';
+    'Por tu culpa no pudo llegar a tiempo para entregarle los regalos a los niños!!!';
   const HOME_BREACH_SECONDS = 60;
 
   const DEFAULT_CONFIG = {
@@ -16,7 +16,9 @@
     playerSpeed: 190,
     bulletSpeed: 460,
     spawnInterval: 0.72,
-    clockPenaltySeconds: 35,
+    clockPenaltySeconds: 25,
+    clockSpawnInterval: 5,
+    maxPatioClocks: 30,
     shotJamInterval: 5,
     shotJamDuration: 1.8
   };
@@ -60,6 +62,11 @@
       remainingSeconds: config.durationSeconds,
       keysFound: 0,
       doorOpen: false,
+      doorBlinkTimer: 0,
+      breachReason: null,
+      hpDepleted: false,
+      victoryAnimTimer: 0,
+      victoryOverlayReady: false,
       kills: 0,
       targetKills: config.targetKills,
       tripleShotActive: false,
@@ -69,6 +76,8 @@
       overlayMessage:
         'Busca 3 llaves en la casa, abre la puerta y derrota 150 enemigos en 3 minutos.',
       lastMessage: 'Listo para comenzar. Tienes 3 minutos.',
+      alertBadgeText: '',
+      alertBadgeTimer: 0,
       spots: createDefaultSpots(),
       player: {
         x: 400,
@@ -80,6 +89,9 @@
         invulnTimer: 0
       },
       clocks: [],
+      clockQueue: [],
+      clockSpawnTimer: 0,
+      clocksSpawned: 0,
       shotJamCycleTimer: 0,
       shotJamTimer: 0,
       enemies: [],
@@ -88,7 +100,7 @@
       elapsed: 0
     };
 
-    function spawnPatioClocks() {
+    function resetPatioClockQueue() {
       const candidates = [
         { x: 260, y: 130 },
         { x: 540, y: 130 },
@@ -96,14 +108,26 @@
         { x: 260, y: 390 },
         { x: 540, y: 390 }
       ];
-      const count = 3;
-      const picked = safeRng.shuffleCopy(candidates).slice(0, count);
-      state.clocks = picked.map((pos, idx) => ({
-        id: `clock-${idx + 1}`,
+      state.clockQueue = safeRng.shuffleCopy(candidates).slice(0, config.maxPatioClocks);
+      state.clocks = [];
+      state.clockSpawnTimer = 0;
+      state.clocksSpawned = 0;
+    }
+
+    function spawnNextPatioClock() {
+      if (!Array.isArray(state.clockQueue) || state.clocksSpawned >= config.maxPatioClocks) {
+        return false;
+      }
+      const pos = state.clockQueue[state.clocksSpawned];
+      if (!pos) return false;
+      state.clocks.push({
+        id: `clock-${state.clocksSpawned + 1}`,
         x: pos.x,
         y: pos.y,
         active: true
-      }));
+      });
+      state.clocksSpawned += 1;
+      return true;
     }
 
     function consumeClock(clock, source) {
@@ -111,10 +135,16 @@
       clock.active = false;
       state.remainingSeconds = Math.max(0, state.remainingSeconds - config.clockPenaltySeconds);
       state.lastMessage = `¡Reloj activado (${source})! -${config.clockPenaltySeconds}s.`;
+      setAlertBadge(`RELOJ -${config.clockPenaltySeconds}s`, 2.0);
       if (state.remainingSeconds <= 0) {
         triggerTimeoutDefeat();
       }
       return true;
+    }
+
+    function setAlertBadge(text, duration = 2.2) {
+      state.alertBadgeText = text;
+      state.alertBadgeTimer = duration;
     }
 
     function syncTripleShot() {
@@ -153,6 +183,11 @@
       state.remainingSeconds = config.durationSeconds;
       state.keysFound = 0;
       state.doorOpen = false;
+      state.doorBlinkTimer = 0;
+      state.breachReason = null;
+      state.hpDepleted = false;
+      state.victoryAnimTimer = 0;
+      state.victoryOverlayReady = false;
       state.kills = 0;
       state.tripleShotActive = false;
       state.autoShotActive = false;
@@ -161,6 +196,8 @@
       state.overlayMessage =
         'Busca 3 llaves en la casa, abre la puerta y derrota 150 enemigos en 3 minutos.';
       state.lastMessage = 'Partida reiniciada. Tienes 03:00.';
+      state.alertBadgeText = '';
+      state.alertBadgeTimer = 0;
       state.spots = createDefaultSpots();
       hideKeys();
       state.player = {
@@ -173,6 +210,9 @@
         invulnTimer: 0
       };
       state.clocks = [];
+      state.clockQueue = [];
+      state.clockSpawnTimer = 0;
+      state.clocksSpawned = 0;
       state.shotJamCycleTimer = 0;
       state.shotJamTimer = 0;
       state.enemies = [];
@@ -208,6 +248,8 @@
       state.overlayTitle = 'Santa está llorando 😢';
       state.overlayMessage = SANTA_TIMEOUT_MESSAGE;
       state.lastMessage = SANTA_TIMEOUT_MESSAGE;
+      state.breachReason = 'timeout';
+      state.hpDepleted = false;
     }
 
     function triggerHomeBreachDefeat() {
@@ -219,6 +261,8 @@
       state.overlayMessage =
         'Pasó 1 minuto sin las 3 llaves: los zombis y vampiros entraron a la casa.';
       state.lastMessage = state.overlayMessage;
+      state.breachReason = 'home_invasion';
+      state.hpDepleted = false;
     }
 
     function findNearestEnemyAngle() {
@@ -246,10 +290,19 @@
             spot.searched = true;
             if (spot.hasKey) {
               state.keysFound += 1;
-              state.lastMessage = `Encontraste una llave en ${spot.label} (${state.keysFound}/${config.keyCount}).`;
+              if (state.keysFound >= config.keyCount) {
+                state.lastMessage =
+                  'Las 3 llaves han sido obtenidas. Sal de la casa antes de que invadan los enemigos!';
+                setAlertBadge(state.lastMessage, 3.6);
+                state.doorBlinkTimer = 4.0;
+              } else {
+                state.lastMessage = `Encontraste una llave en ${spot.label} (${state.keysFound}/${config.keyCount}).`;
+                setAlertBadge(`LLAVE ENCONTRADA (${state.keysFound}/${config.keyCount})`, 2.2);
+              }
               return { event: 'key_found', snapshot: getSnapshot() };
             }
             state.lastMessage = `Revisaste ${spot.label}: no había llave.`;
+            setAlertBadge('NO HABÍA LLAVE', 2.0);
             return { event: 'empty', snapshot: getSnapshot() };
           }
         }
@@ -258,13 +311,15 @@
         if (doorDist <= 68) {
           if (state.keysFound >= config.keyCount) {
             state.doorOpen = true;
+            state.doorBlinkTimer = 0;
             state.phase = 'Patio';
             state.autoShotActive = true;
             state.shotJamCycleTimer = 0;
             state.shotJamTimer = 0;
             state.player.x = 90;
             state.player.y = 260;
-            spawnPatioClocks();
+            resetPatioClockQueue();
+            spawnNextPatioClock();
             state.lastMessage = '¡En la calle! Escopeta en autodisparo contra zombis y vampiros.';
             return { event: 'door_unlock', snapshot: getSnapshot() };
           }
@@ -277,11 +332,7 @@
     }
 
     function fireWeapon(angle) {
-      if (
-        state.status !== 'playing' ||
-        state.player.shootCooldown > 0 ||
-        state.shotJamTimer > 0
-      ) {
+      if (state.status !== 'playing' || state.player.shootCooldown > 0 || state.shotJamTimer > 0) {
         return false;
       }
       const aim =
@@ -337,10 +388,31 @@
 
     function update(rawDt, input) {
       const dt = Math.max(0, Math.min(config.maxDt, Number(rawDt) || 0));
+
+      if (state.status === 'victory' && !state.victoryOverlayReady) {
+        state.elapsed += dt;
+        state.victoryAnimTimer = Math.max(0, state.victoryAnimTimer - dt);
+        if (state.victoryAnimTimer <= 0) {
+          state.victoryOverlayReady = true;
+        }
+        return getSnapshot();
+      }
+
       state.elapsed += dt;
 
       if (state.status !== 'playing') {
         return getSnapshot();
+      }
+
+      if (state.alertBadgeTimer > 0) {
+        state.alertBadgeTimer = Math.max(0, state.alertBadgeTimer - dt);
+        if (state.alertBadgeTimer === 0) {
+          state.alertBadgeText = '';
+        }
+      }
+
+      if (state.doorBlinkTimer > 0) {
+        state.doorBlinkTimer = Math.max(0, state.doorBlinkTimer - dt);
       }
 
       state.remainingSeconds = Math.max(0, state.remainingSeconds - dt);
@@ -351,7 +423,7 @@
 
       if (state.phase === 'Casa') {
         state.enemies = [];
-        if (state.elapsed >= HOME_BREACH_SECONDS && state.keysFound < config.keyCount) {
+        if (state.elapsed >= HOME_BREACH_SECONDS) {
           triggerHomeBreachDefeat();
           return getSnapshot();
         }
@@ -421,21 +493,33 @@
         }
         if (hitClock) continue;
 
-        if (b.ttl <= 0 || b.x < 0 || b.x > config.worldWidth || b.y < 0 || b.y > config.worldHeight) {
+        if (
+          b.ttl <= 0 ||
+          b.x < 0 ||
+          b.x > config.worldWidth ||
+          b.y < 0 ||
+          b.y > config.worldHeight
+        ) {
           state.projectiles.splice(i, 1);
         }
       }
 
       if (state.phase === 'Patio') {
+        if (state.clocksSpawned < config.maxPatioClocks) {
+          state.clockSpawnTimer += dt;
+          if (state.clockSpawnTimer >= config.clockSpawnInterval) {
+            state.clockSpawnTimer = 0;
+            spawnNextPatioClock();
+          }
+        }
+
         state.spawnTimer += dt;
         const interval = config.spawnInterval * 0.55;
         if (state.spawnTimer >= interval) {
           state.spawnTimer = 0;
           spawnEnemy();
         }
-      }
 
-      if (state.phase === 'Patio') {
         state.shotJamCycleTimer += dt;
         if (state.shotJamTimer > 0) {
           state.shotJamTimer = Math.max(0, state.shotJamTimer - dt);
@@ -491,6 +575,8 @@
               state.overlayTitle = 'Derrota';
               state.overlayMessage = 'Los zombis y vampiros te superaron. ¡Inténtalo de nuevo!';
               state.lastMessage = 'Te quedaste sin HP.';
+              state.breachReason = 'hp_zero';
+              state.hpDepleted = true;
               return getSnapshot();
             }
           }
@@ -501,6 +587,10 @@
         state.status = 'victory';
         state.santaCrying = false;
         state.autoShotActive = false;
+        state.enemies = [];
+        state.projectiles = [];
+        state.victoryAnimTimer = 3.0;
+        state.victoryOverlayReady = false;
         state.overlayTitle = '¡Nochebuena salvada!';
         state.overlayMessage = 'Santa Claus llegó a tiempo para entregar todos los regalos.';
         state.lastMessage = '¡Victoria! 150/150 bajas completadas.';
@@ -511,12 +601,16 @@
 
     function getSnapshot() {
       return {
+        homeBreachSeconds: HOME_BREACH_SECONDS,
+        homeBreachRemainingSeconds: Math.max(0, HOME_BREACH_SECONDS - state.elapsed),
+        alertBadge: state.alertBadgeTimer > 0 ? state.alertBadgeText : '',
         status: state.status,
         phase: state.phase,
         remainingSeconds: state.remainingSeconds,
         keysFound: state.keysFound,
         targetKeys: config.keyCount,
         doorOpen: state.doorOpen,
+        doorReadyAlert: state.phase === 'Casa' && state.keysFound >= config.keyCount,
         kills: state.kills,
         targetKills: state.targetKills,
         tripleShotActive: state.tripleShotActive,
@@ -532,7 +626,11 @@
         shotJammed: state.shotJamTimer > 0,
         enemies: state.enemies.map((e) => ({ ...e })),
         projectiles: state.projectiles.map((b) => ({ ...b })),
-        elapsed: state.elapsed
+        elapsed: state.elapsed,
+        breachReason: state.breachReason,
+        hpDepleted: state.hpDepleted,
+        victoryAnimTimer: state.victoryAnimTimer,
+        victoryOverlayReady: state.victoryOverlayReady
       };
     }
 
