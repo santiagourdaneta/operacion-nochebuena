@@ -14,34 +14,6 @@ Videojuego arcade 2D en HTML5 Canvas bajo una arquitectura MVC desacoplada sin d
    - **Derrota por HP (`hp_zero`):** Activa `hpDepleted` y `playDefeatSad`.
    - **Derrota por invasión (`home_invasion`):** Activa `breachReason = 'home_invasion'` y `playHomeBreachHorror`.
 
-## Estructura del proyecto
-
-operacion_nochebuena/
-├── index.html
-├── css/
-├── js/
-│   ├── crypto-rng.js
-│   ├── model.js
-│   ├── view.js
-│   ├── controller.js
-│   └── audio.js
-└── tests/
-    └── test-runner.html
-
-Ejecución y verificación
-Para que la prueba E2E sobre <iframe> pueda acceder a contentDocument sin restricciones de origen local, sirve el proyecto mediante HTTP:
-
-# 1. Levantar servidor local (desde la raíz del proyecto)
-python -m http.server 8080
-
-# 2. Abrir en el navegador
-# Juego:  http://localhost:8080/index.html
-# Pruebas: http://localhost:8080/tests/test-runner.html
-
-Validación de calidad y formato:
-
-npm run lint && npm run format:check
-
 ## Matriz de pruebas y criterios de aceptación
 
 La suite vive en `tests/test-runner.html` y se ejecuta contra una instancia local (`http://localhost:8080/tests/test-runner.html`) para habilitar el acceso a `contentDocument` del `<iframe>`.
@@ -76,10 +48,39 @@ La suite vive en `tests/test-runner.html` y se ejecuta contra una instancia loca
 
    4. Diagrama de clases / módulos
 
-   <a href="https://ibb.co/kVP9pnj4"><img src="" alt="gemini-mermaid-3" border="0"></a>
-
    ![Texto Alternativo](https://i.ibb.co/gbcPG1NS/gemini-mermaid-3.png)
 
    5. Modelo entidad-relación / estado lógico (DER del snapshot)
 
    ![Texto Alternativo](https://i.ibb.co/SXVRhQ6g/gemini-mermaid-4.png)
+
+```text
+
+## Estructura del proyecto
+
+operacion_nochebuena/
+├── index.html
+├── css/
+├── js/
+│   ├── crypto-rng.js
+│   ├── model.js
+│   ├── view.js
+│   ├── controller.js
+│   └── audio.js
+└── tests/
+    └── test-runner.html
+
+Ejecución y verificación
+Para que la prueba E2E sobre <iframe> pueda acceder a contentDocument sin restricciones de origen local, sirve el proyecto mediante HTTP:
+
+# 1. Levantar servidor local (desde la raíz del proyecto)
+python -m http.server 8080
+
+# 2. Abrir en el navegador
+# Juego:  http://localhost:8080/index.html
+# Pruebas: http://localhost:8080/tests/test-runner.html
+
+
+Validación de calidad y formato:
+
+npm run lint && npm run format:check
