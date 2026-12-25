@@ -47,23 +47,25 @@ Diagramas de desarrollo de software
 
 1. Diagrama de casos de uso
 
-<a href="https://ibb.co/2fgvpVh"><img src="https://i.ibb.co/PfwcVXj/gemini-mermaid.png" alt="gemini-mermaid" border="0"></a>
+![Texto Alternativo](https://i.ibb.co/PfwcVXj/gemini-mermaid.png)
 
 2. Diagrama de flujo (ciclo de partida)
 
-<a href="https://ibb.co/bjt1bbDw"><img src="https://i.ibb.co/vC91XXRy/gemini-mermaid-1.png" alt="gemini-mermaid-1" border="0"></a>
+![Texto Alternativo](https://i.ibb.co/vC91XXRy/gemini-mermaid-1.png)
 
 3. Diagrama de secuencia (victoria y retraso del modal)
 
-<a href="https://ibb.co/F4cp83Ts"><img src="https://i.ibb.co/LdBK9R7Q/gemini-mermaid-2.png" alt="gemini-mermaid-2" border="0"></a>
+![Texto Alternativo](https://i.ibb.co/LdBK9R7Q/gemini-mermaid-2.png)
 
 4. Diagrama de clases / módulos
 
-<a href="https://ibb.co/kVP9pnj4"><img src="https://i.ibb.co/gbcPG1NS/gemini-mermaid-3.png" alt="gemini-mermaid-3" border="0"></a>
+<a href="https://ibb.co/kVP9pnj4"><img src="" alt="gemini-mermaid-3" border="0"></a>
+
+![Texto Alternativo](https://i.ibb.co/gbcPG1NS/gemini-mermaid-3.png)
 
 5. Modelo entidad-relación / estado lógico (DER del snapshot)
 
-<a href="https://ibb.co/XZFShyWP"><img src="https://i.ibb.co/SXVRhQ6g/gemini-mermaid-4.png" alt="gemini-mermaid-4" border="0"></a>
+![Texto Alternativo](https://i.ibb.co/SXVRhQ6g/gemini-mermaid-4.png)
 
 ## Matriz de pruebas y criterios de aceptación
 
