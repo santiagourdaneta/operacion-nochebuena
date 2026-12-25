@@ -16,7 +16,6 @@ Videojuego arcade 2D en HTML5 Canvas bajo una arquitectura MVC desacoplada sin d
 
 ## Estructura del proyecto
 
-```text
 operacion_nochebuena/
 ├── index.html
 ├── css/
@@ -43,30 +42,6 @@ Validación de calidad y formato:
 
 npm run lint && npm run format:check
 
-Diagramas de desarrollo de software
-
-1. Diagrama de casos de uso
-
-![Texto Alternativo](https://i.ibb.co/PfwcVXj/gemini-mermaid.png)
-
-2. Diagrama de flujo (ciclo de partida)
-
-![Texto Alternativo](https://i.ibb.co/vC91XXRy/gemini-mermaid-1.png)
-
-3. Diagrama de secuencia (victoria y retraso del modal)
-
-![Texto Alternativo](https://i.ibb.co/LdBK9R7Q/gemini-mermaid-2.png)
-
-4. Diagrama de clases / módulos
-
-<a href="https://ibb.co/kVP9pnj4"><img src="" alt="gemini-mermaid-3" border="0"></a>
-
-![Texto Alternativo](https://i.ibb.co/gbcPG1NS/gemini-mermaid-3.png)
-
-5. Modelo entidad-relación / estado lógico (DER del snapshot)
-
-![Texto Alternativo](https://i.ibb.co/SXVRhQ6g/gemini-mermaid-4.png)
-
 ## Matriz de pruebas y criterios de aceptación
 
 La suite vive en `tests/test-runner.html` y se ejecuta contra una instancia local (`http://localhost:8080/tests/test-runner.html`) para habilitar el acceso a `contentDocument` del `<iframe>`.
@@ -84,3 +59,27 @@ La suite vive en `tests/test-runner.html` y se ejecuta contra una instancia loca
 | **Seguridad** | XSS vía `textContent` | Payloads como `<img src=x onerror=alert(1)>` en `lastMessage` se renderizan como texto literal. | `status-log` conserva el texto escapado sin ejecución ni mutación DOM. |
 | **Seguridad** | CSP y ausencia de scripts inline | `index.html` incluye `Content-Security-Policy` (`default-src 'self'`, `object-src 'none'`) y cero `<script>` inline con cuerpo. | Meta CSP presente/válida y `inlineScripts.length === 0`. |
 | **E2E** | Sandbox `<iframe>` | Carga `../index.html`, valida HUD inicial (`03:00`), ejecuta verificaciones OWASP y permite reinicio vía `#btn-restart`. | `contentDocument` accesible por HTTP, sin errores no capturados y `24/24` (o total esperado) en verde. |
+
+   Diagramas de desarrollo de software
+
+   1. Diagrama de casos de uso
+
+   ![Texto Alternativo](https://i.ibb.co/PfwcVXj/gemini-mermaid.png)
+
+   2. Diagrama de flujo (ciclo de partida)
+
+   ![Texto Alternativo](https://i.ibb.co/vC91XXRy/gemini-mermaid-1.png)
+
+   3. Diagrama de secuencia (victoria y retraso del modal)
+
+   ![Texto Alternativo](https://i.ibb.co/LdBK9R7Q/gemini-mermaid-2.png)
+
+   4. Diagrama de clases / módulos
+
+   <a href="https://ibb.co/kVP9pnj4"><img src="" alt="gemini-mermaid-3" border="0"></a>
+
+   ![Texto Alternativo](https://i.ibb.co/gbcPG1NS/gemini-mermaid-3.png)
+
+   5. Modelo entidad-relación / estado lógico (DER del snapshot)
+
+   ![Texto Alternativo](https://i.ibb.co/SXVRhQ6g/gemini-mermaid-4.png)
